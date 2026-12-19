@@ -1,7 +1,6 @@
 package com.odder.mixedrecipes.integrations.emi;
 
-import com.odder.mixedrecipes.MixedRecipes;
-import com.odder.mixedrecipes.attachment.Attachments;
+import com.odder.mixedrecipes.unlocks.client.LockedRecipeHints;
 import dev.emi.emi.api.recipe.EmiRecipe;
 import dev.emi.emi.api.recipe.EmiRecipeCategory;
 import dev.emi.emi.api.stack.EmiIngredient;
@@ -12,9 +11,8 @@ import dev.emi.emi.api.widget.WidgetHolder;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.item.crafting.RecipeHolder;
+import net.minecraft.world.item.ItemStack;
 
 import java.util.List;
 import java.util.Map;
@@ -25,7 +23,6 @@ import java.util.function.Predicate;
 public class LockedRecipe implements EmiRecipe {
     private static final int TEXT_COLOR = 0xFFFFFF;
     private static final Font FONT = Minecraft.getInstance().font;
-    private static final ResourceLocation MISSING_ITEM_TEXTURE = ResourceLocation.fromNamespaceAndPath(MixedRecipes.MODID, "textures/gui/question-mark.png");
 
     private final EmiRecipe delegate;
 
@@ -65,7 +62,7 @@ public class LockedRecipe implements EmiRecipe {
 
     @Override
     public int getDisplayWidth() {
-        String str = Component.translatable("mixedrecipe.locked").getString();
+        String str = LockedRecipeHints.lockedLabel().getString();
         String itemText = getItemText().getString();
 
         return Math.max(FONT.width(itemText), Math.max(delegate.getDisplayWidth(), FONT.width(str)));
@@ -100,7 +97,7 @@ public class LockedRecipe implements EmiRecipe {
         heightOffset += itemsTxt.getBounds().height()+2;
 
         var lockedTxt = widgets.addText(
-                Component.translatable("mixedrecipe.locked"),
+                LockedRecipeHints.lockedLabel(),
                 displayWidth / 2, heightOffset,
                 TEXT_COLOR,
                 true
@@ -109,18 +106,18 @@ public class LockedRecipe implements EmiRecipe {
         heightOffset += lockedTxt.getBounds().height()+2;
 
         var inputs = getInputs().stream().distinct().toList();
-        var seenItems = Minecraft.getInstance().player.getData(Attachments.SEEN_ITEMS);
+        Predicate<ItemStack> isRevealed = LockedRecipeHints.revealPredicate(Minecraft.getInstance().player);
         int slotOffset = 0;
         for (int i = 0; i < inputs.size(); i++) {
             var input = inputs.get(i);
-            boolean shouldRenderItem = input.getEmiStacks().stream().anyMatch(stack -> seenItems.contains(stack.getItemStack().getItemHolder()));
+            boolean shouldRenderItem = input.getEmiStacks().stream().anyMatch(stack -> isRevealed.test(stack.getItemStack()));
             int slotXOffset = slotOffset + (displayWidth/2) - ((inputs.size()*16)/2);
             SlotWidget slot;
             if (shouldRenderItem) {
                 slot = widgets.addSlot(input, slotXOffset, heightOffset);
             } else {
                 slot = widgets.addSlot(slotXOffset, heightOffset);
-                widgets.addTexture(MISSING_ITEM_TEXTURE, slotXOffset, heightOffset, 16, 16, 0, 0, 16, 16, 16, 16);
+                widgets.addTexture(LockedRecipeHints.MISSING_ITEM_TEXTURE, slotXOffset, heightOffset, 16, 16, 0, 0, 16, 16, 16, 16);
             }
 
             if (slot != null)
@@ -129,8 +126,6 @@ public class LockedRecipe implements EmiRecipe {
     }
 
     private Component getItemText() {
-        MutableComponent text = Component.empty();
-        getOutputs().forEach(output -> text.append(output.getName()));
-        return text;
+        return LockedRecipeHints.outputsText(getOutputs().stream().map(EmiStack::getName));
     }
 }

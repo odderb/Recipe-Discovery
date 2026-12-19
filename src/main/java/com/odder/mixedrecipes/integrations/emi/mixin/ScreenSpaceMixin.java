@@ -2,16 +2,15 @@ package com.odder.mixedrecipes.integrations.emi.mixin;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.odder.mixedrecipes.MixedRecipes;
-import com.odder.mixedrecipes.attachment.UnviewedItems;
 import com.odder.mixedrecipes.integrations.StackCacheManager;
 import com.odder.mixedrecipes.integrations.emi.EmiStackCache;
+import com.odder.mixedrecipes.unlocks.client.ClientUnviewed;
+import com.odder.mixedrecipes.unlocks.client.UnviewedBadge;
 import dev.emi.emi.api.stack.EmiIngredient;
 import dev.emi.emi.runtime.EmiDrawContext;
 import dev.emi.emi.screen.EmiScreenManager;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.Item;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -19,14 +18,12 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.util.List;
+import java.util.Set;
 
 @Mixin(value = EmiScreenManager.ScreenSpace.class, priority = 2000, remap = false)
 public abstract class ScreenSpaceMixin {
     @Unique
     private static final EmiStackCache EMI_STACK_CACHE = new EmiStackCache();
-
-    @Unique
-    private static final ResourceLocation BADGE_TEX = ResourceLocation.fromNamespaceAndPath(MixedRecipes.MODID, "textures/gui/highlight.png");
 
     @WrapMethod(method = "getStacks")
     private List<? extends EmiIngredient> mixedrecipes$getStacks(Operation<List<? extends EmiIngredient>> op) {
@@ -49,9 +46,9 @@ public abstract class ScreenSpaceMixin {
     @Inject(method = "render", at = @At("TAIL"))
     private void mixedrecipes$render(EmiDrawContext context, int mouseX, int mouseY, float delta, int startIndex, CallbackInfo ci) {
         EmiScreenManager.ScreenSpace self = (EmiScreenManager.ScreenSpace)((Object)this);
-        Minecraft inst = Minecraft.getInstance();
+        Set<Item> unviewed = ClientUnviewed.items();
 
-        if(inst.player == null) return;
+        if (unviewed.isEmpty()) return;
 
         int i = startIndex;
         List<? extends EmiIngredient> stacks = self.getStacks();
@@ -68,16 +65,10 @@ public abstract class ScreenSpaceMixin {
                 int y = cy;
                 EmiIngredient stack = stacks.get(i++);
                 boolean highlight = stack.getEmiStacks().stream().anyMatch(ingredient ->
-                        UnviewedItems.isUnviewed(inst.player, ingredient.getItemStack().getItem()));
+                        unviewed.contains(ingredient.getItemStack().getItem()));
 
                 if (highlight) {
-                    float ticks = inst.gui.getGuiTicks()*0.2f;
-                    float scaling = (float)Math.sin(ticks + x + y) * 0.001f;
-                    g.pose().pushPose();
-                    g.pose().translate(0, 0, 300);
-                    g.pose().scale(1.0f+scaling, 1.0f+scaling, 1.0f);
-                    g.blit(BADGE_TEX, x, y, 0, 0, 16, 16, 16, 16);
-                    g.pose().popPose();
+                    UnviewedBadge.draw(g, x, y);
                 }
             }
         }

@@ -7,6 +7,7 @@ import net.minecraft.world.item.Item;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 public class AllOfRequirement implements RecipeUnlockRequirement {
@@ -19,6 +20,11 @@ public class AllOfRequirement implements RecipeUnlockRequirement {
     @Override
     public boolean check(ServerPlayer player) {
         var seen = player.getData(Attachments.SEEN_ITEMS).stream().map(Holder::value).collect(Collectors.toSet());
+        return seen.containsAll(contributors);
+    }
+
+    @Override
+    public boolean check(ServerPlayer player, Set<Item> seen) {
         return seen.containsAll(contributors);
     }
 }

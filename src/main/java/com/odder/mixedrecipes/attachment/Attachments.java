@@ -18,8 +18,9 @@ public class Attachments {
     public static final DeferredRegister<AttachmentType<?>> ATTACHMENTS =
             DeferredRegister.create(NeoForgeRegistries.Keys.ATTACHMENT_TYPES, MixedRecipes.MODID);
 
-    public static final Supplier<AttachmentType<Set<ResourceLocation>>> UNVIEWED_ITEMS =
-            ATTACHMENTS.register("unviewed_items", () ->
+    /** Unlocked recipes the player hasn't looked at yet. Always replaced, never modified in place. */
+    public static final Supplier<AttachmentType<Set<ResourceLocation>>> UNVIEWED_RECIPES =
+            ATTACHMENTS.register("unviewed_recipes", () ->
                     AttachmentType.<Set<ResourceLocation>>builder(() -> new HashSet<>())
                             .serialize(ResourceLocation.CODEC.listOf().xmap(HashSet::new, ArrayList::new))
                             .sync(ResourceLocation.STREAM_CODEC.apply(ByteBufCodecs.list()).map(HashSet::new, ArrayList::new))

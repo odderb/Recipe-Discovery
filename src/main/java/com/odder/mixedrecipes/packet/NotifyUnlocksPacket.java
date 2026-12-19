@@ -1,9 +1,7 @@
 package com.odder.mixedrecipes.packet;
 
 import com.odder.mixedrecipes.MixedRecipes;
-import com.odder.mixedrecipes.integrations.IntegrationFlags;
-import com.odder.mixedrecipes.integrations.StackCacheManager;
-import com.odder.mixedrecipes.integrations.remi.CreativeTab;
+import com.odder.mixedrecipes.MixedRecipesClient;
 import io.netty.buffer.ByteBuf;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.codec.StreamCodec;
@@ -24,11 +22,7 @@ public record NotifyUnlocksPacket() implements CustomPacketPayload {
 
     public static void handle(NotifyUnlocksPacket packet, IPayloadContext ctx) {
         if (ctx.player() instanceof LocalPlayer) {
-            StackCacheManager.INSTANCE.notifyChanged();
-
-            if (IntegrationFlags.REMI) {
-                CreativeTab.refresh();
-            }
+            MixedRecipesClient.unlocks.refreshViews();
         }
     }
 }

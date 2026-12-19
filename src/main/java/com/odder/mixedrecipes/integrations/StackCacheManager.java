@@ -1,7 +1,5 @@
 package com.odder.mixedrecipes.integrations;
 
-import com.evandev.remi.integration.emi.StackManager;
-import com.odder.mixedrecipes.MixedRecipes;
 import com.odder.mixedrecipes.events.StackCacheRebuiltEvent;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
@@ -14,19 +12,22 @@ public class StackCacheManager {
 
     private final Collection<StackCache> caches = new ArrayList<>();
     private final HashSet<StackCache> busyCaches = new HashSet<>();
+    private final List<Runnable> changeListeners = new ArrayList<>();
 
     public void notifyChanged() {
         caches.forEach(StackCache::markDirty);
         busyCaches.addAll(caches);
 
-        // TODO: find a better place for dis
-        if (IntegrationFlags.REMI) {
-            StackManager.invalidateStacks();
-        }
+        changeListeners.forEach(Runnable::run);
     }
 
     public void register(StackCache cache) {
         caches.add(cache);
+    }
+
+    /** Runs on every {@link #notifyChanged()}, after all registered caches have been marked dirty. */
+    public void addChangeListener(Runnable listener) {
+        changeListeners.add(listener);
     }
 
     @SubscribeEvent

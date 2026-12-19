@@ -1,20 +1,24 @@
 package com.odder.mixedrecipes.integrations.emi.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
-import com.odder.mixedrecipes.attachment.Attachments;
 import com.odder.mixedrecipes.integrations.emi.LockedRecipe;
+import com.odder.mixedrecipes.unlocks.client.RecipeGate;
 import dev.emi.emi.api.recipe.EmiRecipe;
-import net.minecraft.client.Minecraft;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.item.crafting.RecipeHolder;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 
 import java.util.List;
+import java.util.function.Predicate;
 
 @Mixin(targets = "dev.emi.emi.registry.EmiRecipes$Manager", remap = false)
 public class GateRecipesMixin {
+    @ModifyReturnValue(method = "getRecipes(Ldev/emi/emi/api/recipe/EmiRecipeCategory;)Ljava/util/List;", at = @At("RETURN"))
+    private List<EmiRecipe> mixedrecipes$gateRecipeCategory(List<EmiRecipe> original) {
+        return mixedrecipes$filterToKnown(original);
+    }
+
     @ModifyReturnValue(method = "getRecipesByOutput", at = @At("RETURN"))
     private List<EmiRecipe> mixedrecipes$gateRecipes(List<EmiRecipe> original) {
         return mixedrecipes$filterToKnown(original);
@@ -32,20 +36,10 @@ public class GateRecipesMixin {
     }
 
     @Unique private List<EmiRecipe> mixedrecipes$filterToKnown(List<EmiRecipe> provided) {
-        Minecraft mc = Minecraft.getInstance();
+        Predicate<ResourceLocation> isUnlocked = RecipeGate.current();
 
-        if (mc.player == null || mc.level == null) return provided;
-
-        if (mc.player.isCreative()) {
-            return provided;
-        }
-
-        var unlocks = mc.player.getData(Attachments.UNLOCKED_RECIPES);
-
-        return provided.stream().map(r -> {
-            ResourceLocation id = r.getId();
-            if (id == null) return r;
-            return unlocks.contains(r.getId()) ? r : new LockedRecipe(r);
-        }).toList();
+        return provided.stream()
+                .map(r -> isUnlocked.test(r.getId()) ? r : new LockedRecipe(r))
+                .toList();
     }
 }

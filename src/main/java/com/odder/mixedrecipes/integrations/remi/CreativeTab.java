@@ -3,7 +3,7 @@ package com.odder.mixedrecipes.integrations.remi;
 import com.evandev.remi.feature.creativemodetab.CreativeModeTabManager;
 import com.evandev.remi.feature.creativemodetab.gui.itemtab.ItemTab;
 import com.odder.mixedrecipes.MixedRecipes;
-import com.odder.mixedrecipes.attachment.Attachments;
+import com.odder.mixedrecipes.unlocks.client.ClientUnviewed;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.core.registries.Registries;
@@ -20,7 +20,6 @@ import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
 import java.lang.reflect.Field;
-import java.util.Objects;
 
 public class CreativeTab {
     private static class UnviewedItemsDisplayGenerator implements CreativeModeTab.DisplayItemsGenerator {
@@ -28,18 +27,8 @@ public class CreativeTab {
         public void accept(CreativeModeTab.ItemDisplayParameters itemDisplayParameters, CreativeModeTab.Output output) {
             if (FMLEnvironment.dist != Dist.CLIENT) return;
 
-            var inst = Minecraft.getInstance();
-            var player = inst.player;
-
-            if (player == null) return;
-
-            var level = player.level();
-            var ra = level.registryAccess().registryOrThrow(Registries.ITEM);
-
-            player.getData(Attachments.UNVIEWED_ITEMS)
+            ClientUnviewed.items()
                     .stream()
-                    .map(ra::get)
-                    .filter(Objects::nonNull)
                     .peek(item -> {
                         if (item.getDefaultInstance().getCount() != 1) {
                             MixedRecipes.LOGGER.warn("Item \"{}\" is unviewed and lacks a default count of 1!", item.getDefaultInstance().getDisplayName());
@@ -63,7 +52,11 @@ public class CreativeTab {
 
     public static void register(IEventBus eventBus) {
         TABS.register(eventBus);
-        CreativeModeTabManager.reload();
+
+        // The tab is registered on both sides, but REMI's manager loads client-only classes.
+        if (FMLEnvironment.dist == Dist.CLIENT) {
+            CreativeModeTabManager.reload();
+        }
     }
 
     public static void refresh() {

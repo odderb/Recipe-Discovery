@@ -2,23 +2,19 @@ package com.odder.mixedrecipes.unlocks;
 
 import com.odder.mixedrecipes.MixedRecipes;
 import com.odder.mixedrecipes.attachment.Attachments;
-import com.odder.mixedrecipes.attachment.UnviewedItems;
-import com.odder.mixedrecipes.integrations.IntegrationFlags;
-import com.odder.mixedrecipes.integrations.emi.EmiIndex;
 import com.odder.mixedrecipes.packet.NotifyUnlocksPacket;
-import com.odder.mixedrecipes.recipe.index.RecipeIndex;
-import com.odder.mixedrecipes.recipe.index.VanillaIndex;
+import com.odder.mixedrecipes.recipe.index.ServerIndex;
+import com.odder.mixedrecipes.recipe.manifest.ManifestLog;
 import net.minecraft.core.Holder;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.util.Tuple;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeHolder;
 import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.neoforge.event.OnDatapackSyncEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
@@ -26,22 +22,22 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.server.ServerLifecycleHooks;
 
 import java.util.*;
+import java.util.stream.Collectors;
 
 public class UnlockTracker {
     public static final UnlockTracker INSTANCE = new UnlockTracker();
 
-    private final RecipeIndex index;
+    private final ServerIndex index = new ServerIndex();
+    private final ManifestSync manifests = new ManifestSync(index, this::onManifestMerged);
 
     private final HashMap<ServerPlayer, Collection<ResourceLocation>> owedUnlocks = new HashMap<>();
 
-    public UnlockTracker() {
-        if (IntegrationFlags.EMI) {
-            index = new EmiIndex();
-            MixedRecipes.LOGGER.info("EMI detected, using EMI as an index source.");
-        } else {
-            index = new VanillaIndex();
-            MixedRecipes.LOGGER.info("No recipe viewer detected, falling back to vanilla index source.");
-        }
+    public ManifestSync manifests() {
+        return manifests;
+    }
+
+    public ServerIndex index() {
+        return index;
     }
 
     public void registerUnlock(ServerPlayer player, Collection<ResourceLocation> recipeIds) {
@@ -53,7 +49,9 @@ public class UnlockTracker {
         var unlocks = player.getData(Attachments.UNLOCKED_RECIPES);
         if (unlocks.isEmpty()) {
             registerUnlock(player, index.getDefaultUnlocks());
-            UnviewedItems.clearUnviewedItems(player);
+        } else {
+            // Defaults can change between sessions (mods, datapacks, client manifests), so top them up.
+            grantMissingDefaults(player);
         }
     }
 
@@ -65,8 +63,28 @@ public class UnlockTracker {
     }
 
     @SubscribeEvent
+    private void onPlayerLeft(PlayerEvent.PlayerLoggedOutEvent event) {
+        if (event.getEntity() instanceof ServerPlayer serverPlayer) {
+            manifests.onLogout(serverPlayer);
+            owedUnlocks.remove(serverPlayer);
+        }
+    }
+
+    @SubscribeEvent
     private void onServerStarted(ServerStartedEvent ev) {
-        index.rebuild(ev.getServer().getRecipeManager());
+        rebuild(ev.getServer(), "server started");
+    }
+
+    @SubscribeEvent
+    private void onDatapackSync(OnDatapackSyncEvent ev) {
+        // A null player means datapacks were reloaded for everyone (/reload), not a single player joining.
+        if (ev.getPlayer() != null) return;
+        rebuild(ev.getPlayerList().getServer(), "datapack reload");
+    }
+
+    private void rebuild(MinecraftServer server, String reason) {
+        index.rebuildBase(server);
+        manifests.reset(reason);
     }
 
     @SubscribeEvent
@@ -79,6 +97,34 @@ public class UnlockTracker {
         }
     }
 
+    /** A client manifest finished merging: new recipes and defaults may now apply to items players already have. */
+    private void onManifestMerged(long hash) {
+        MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
+        if (server == null) return;
+
+        long start = System.nanoTime();
+        var players = server.getPlayerList().getPlayers();
+        for (ServerPlayer player : players) {
+            grantMissingDefaults(player);
+
+            var seen = player.getData(Attachments.SEEN_ITEMS).stream().map(Holder::value).toList();
+            unlockFromItems(player, seen);
+        }
+
+        MixedRecipes.LOGGER.info(ManifestLog.PREFIX + "Rechecked unlocks for {} player(s) after manifest {} merged in {}", players.size(), ManifestLog.hash(hash), ManifestLog.since(start));
+    }
+
+    private void grantMissingDefaults(ServerPlayer player) {
+        var unlocks = player.getData(Attachments.UNLOCKED_RECIPES);
+        var defaults = index.getDefaultUnlocks();
+        if (unlocks.containsAll(defaults)) return;
+
+        var updated = new HashSet<>(unlocks);
+        updated.addAll(defaults);
+        player.setData(Attachments.UNLOCKED_RECIPES, updated);
+        PacketDistributor.sendToPlayer(player, new NotifyUnlocksPacket());
+    }
+
     private void checkUnlocksForPlayer(ServerPlayer player) {
         var seen = new HashSet<>(player.getData(Attachments.SEEN_ITEMS));
         var newlySeen = new HashSet<Holder<Item>>();
@@ -87,46 +133,54 @@ public class UnlockTracker {
         scanned.addAll(inv.armor);
         scanned.addAll(inv.items);
         scanned.addAll(inv.offhand);
-        boolean added = false;
         for (ItemStack stack : scanned) {
             if (stack.isEmpty()) continue;
 
             if (!seen.contains(stack.getItemHolder())) {
                 newlySeen.add(stack.getItemHolder());
-                added = true;
             }
         }
-        if (added) {
-            seen.addAll(newlySeen);
-            player.setData(Attachments.SEEN_ITEMS, seen);
-            List<ResourceLocation> unlocked = new ArrayList<>();
-            for (Holder<Item> holder : newlySeen) {
-                var locations = index.getRecipeLocations(holder.value());
-                for (var location : locations) {
-                    var requirements = index.getRequirements(location);
-                    boolean satisfied = requirements.stream().allMatch(req -> req.check(player));
-                    if (satisfied) {
-                        unlocked.add(location);
-                    }
+
+        if (newlySeen.isEmpty()) return;
+
+        seen.addAll(newlySeen);
+        player.setData(Attachments.SEEN_ITEMS, seen);
+        unlockFromItems(player, newlySeen.stream().map(Holder::value).toList());
+    }
+
+    /** Unlock every recipe involving one of {@code items} whose requirements the player now meets. */
+    private void unlockFromItems(ServerPlayer player, Collection<Item> items) {
+        Set<Item> seen = player.getData(Attachments.SEEN_ITEMS).stream().map(Holder::value).collect(Collectors.toSet());
+        var alreadyUnlocked = player.getData(Attachments.UNLOCKED_RECIPES);
+        var alreadyOwed = owedUnlocks.getOrDefault(player, List.of());
+
+        Set<ResourceLocation> unlocked = new LinkedHashSet<>();
+        for (Item item : items) {
+            for (var location : index.getRecipeLocations(item)) {
+                if (unlocked.contains(location) || alreadyUnlocked.contains(location) || alreadyOwed.contains(location)) continue;
+
+                boolean satisfied = index.getRequirements(location).stream().allMatch(req -> req.check(player, seen));
+                if (satisfied) {
+                    unlocked.add(location);
                 }
             }
-
-            if (unlocked.isEmpty()) return;
-
-            registerUnlock(player, unlocked);
-            Component unlockMsg = Component.translatable("mixedrecipes.recipes_unlocked", unlocked.size());
-            if (unlocked.size() > 1) {
-                unlockMsg = Component.translatable("mixedrecipes.recipes_unlocked_plural", unlocked.size());
-            }
-            player.sendSystemMessage(unlockMsg);
         }
+
+        if (unlocked.isEmpty()) return;
+
+        registerUnlock(player, unlocked);
+        Component unlockMsg = Component.translatable("mixedrecipes.recipes_unlocked", unlocked.size());
+        if (unlocked.size() > 1) {
+            unlockMsg = Component.translatable("mixedrecipes.recipes_unlocked_plural", unlocked.size());
+        }
+        player.sendSystemMessage(unlockMsg);
     }
 
     private void handleOwedRecipes(ServerPlayer player) {
         if (!owedUnlocks.containsKey(player)) return;
 
         var recipes = owedUnlocks.get(player);
-        var unviewedItems = new HashSet<ResourceLocation>();
+        var unviewed = new HashSet<>(player.getData(Attachments.UNVIEWED_RECIPES));
         var unlocks = new HashSet<>(player.getData(Attachments.UNLOCKED_RECIPES));
 
         MinecraftServer server = player.getServer();
@@ -137,27 +191,24 @@ public class UnlockTracker {
 
         if (server == null) return;
 
-        var provider = server.registryAccess();
         var recipeManager = server.getRecipeManager();
 
         List<RecipeHolder<?>> vanillaRecipeUnlocks = new ArrayList<>();
         unlocks.addAll(recipes);
 
-        for(ResourceLocation loc : recipes) {
-            // Likely only true for vanilla recipes
-            recipeManager.byKey(loc).ifPresent(recipe -> {
-                vanillaRecipeUnlocks.add(recipe);
-                ItemStack stack = recipe.value().getResultItem(provider);
-                if (stack.isEmpty()) return;
-                stack.getItemHolder().unwrapKey().ifPresent(key -> unviewedItems.add(key.location()));
-            });
+        for (ResourceLocation loc : recipes) {
+            // Only recipes the server's RecipeManager knows can go in the vanilla recipe book.
+            recipeManager.byKey(loc).ifPresent(vanillaRecipeUnlocks::add);
+
+            // Everyone starts with the defaults, so they aren't news.
+            if (!index.getDefaultUnlocks().contains(loc)) {
+                unviewed.add(loc);
+            }
         }
 
         player.awardRecipes(vanillaRecipeUnlocks);
 
-        if (!unviewedItems.isEmpty()) {
-            UnviewedItems.addUnviewedItems(player, unviewedItems);
-        }
+        player.setData(Attachments.UNVIEWED_RECIPES, unviewed);
 
         if (!unlocks.isEmpty()) {
             // ensure all default unlocks are given
