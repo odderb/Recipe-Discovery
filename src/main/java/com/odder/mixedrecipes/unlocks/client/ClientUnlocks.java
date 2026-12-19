@@ -2,40 +2,35 @@ package com.odder.mixedrecipes.unlocks.client;
 
 import com.evandev.remi.feature.creativemodetab.CreativeModeTabManager;
 import com.odder.mixedrecipes.MixedRecipes;
-import com.odder.mixedrecipes.MixedRecipesClient;
 import com.odder.mixedrecipes.integrations.IntegrationFlags;
 import com.odder.mixedrecipes.integrations.StackCacheManager;
-import com.odder.mixedrecipes.attachment.Attachments;
 import com.odder.mixedrecipes.integrations.remi.CreativeTab;
-import com.odder.mixedrecipes.packet.MarkViewedPacket;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
-import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.CreativeModeTab;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.client.event.ClientPlayerChangeGameTypeEvent;
+import net.neoforged.neoforge.client.event.RecipesUpdatedEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
-import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.lang.reflect.Field;
-import java.util.HashSet;
 import java.util.List;
 
 public class ClientUnlocks {
-    public void markViewed(ResourceLocation loc) {
-        LocalPlayer player = Minecraft.getInstance().player;
-        if (player == null) return;
-
-        PacketDistributor.sendToServer(new MarkViewedPacket(loc));
-
-        // reflect it locally before server syncs
-        var localData = new HashSet<>(player.getData(Attachments.UNVIEWED_ITEMS));
-        if (localData.remove(loc)) {
-            player.setData(Attachments.UNVIEWED_ITEMS, localData);
-        }
+    /** Rebuild everything that displays unlocked or unviewed recipes. */
+    public void refreshViews() {
+        if (Minecraft.getInstance().player == null) return;
 
         StackCacheManager.INSTANCE.notifyChanged();
+
+        if (IntegrationFlags.REMI) {
+            CreativeTab.refresh();
+        }
+    }
+
+    @SubscribeEvent
+    private void onRecipesUpdated(RecipesUpdatedEvent event) {
+        ClientUnviewed.invalidate();
     }
 
     @SubscribeEvent

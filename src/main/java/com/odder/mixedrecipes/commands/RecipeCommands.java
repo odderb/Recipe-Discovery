@@ -7,9 +7,6 @@ import com.odder.mixedrecipes.MixedRecipes;
 import com.odder.mixedrecipes.attachment.Attachments;
 import com.odder.mixedrecipes.recipe.RecipeUtilities;
 import com.odder.mixedrecipes.unlocks.UnlockTracker;
-import dev.emi.emi.api.EmiApi;
-import dev.emi.emi.api.stack.EmiStack;
-import dev.emi.emi.registry.EmiStackList;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.EntityArgument;
@@ -42,7 +39,7 @@ public class RecipeCommands {
 
             player.setData(Attachments.UNLOCKED_RECIPES, new HashSet<>());
             player.setData(Attachments.SEEN_ITEMS, new HashSet<>());
-            player.setData(Attachments.UNVIEWED_ITEMS, new HashSet<>());
+            player.setData(Attachments.UNVIEWED_RECIPES, new HashSet<>());
 
             UnlockTracker.INSTANCE.initializeForPlayer(player);
         }

@@ -4,8 +4,10 @@ import com.odder.mixedrecipes.attachment.Attachments;
 import com.odder.mixedrecipes.commands.RecipeCommands;
 import com.odder.mixedrecipes.integrations.IntegrationFlags;
 import com.odder.mixedrecipes.integrations.StackCacheManager;
-import com.odder.mixedrecipes.integrations.remi.CreativeTab;
+import com.odder.mixedrecipes.integrations.remi.RemiIntegration;
 import com.odder.mixedrecipes.packet.Packets;
+import com.odder.mixedrecipes.smoke.ServerSmokeTest;
+import com.odder.mixedrecipes.smoke.SmokeTest;
 import com.odder.mixedrecipes.unlocks.UnlockTracker;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.ModList;
@@ -42,8 +44,14 @@ public class MixedRecipes {
         NeoForge.EVENT_BUS.register(StackCacheManager.INSTANCE);
 
         if (IntegrationFlags.REMI) {
-            // Creative tab only exists for REMI integration
-            CreativeTab.register(modEventBus);
+            RemiIntegration.init(modEventBus);
+        }
+
+        if (SmokeTest.isEnabled()) {
+            SmokeTest.writePidFile();
+            if (SmokeTest.isMode("server")) {
+                NeoForge.EVENT_BUS.register(new ServerSmokeTest());
+            }
         }
     }
 

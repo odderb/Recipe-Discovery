@@ -2,20 +2,19 @@ package com.odder.mixedrecipes.integrations.emi;
 
 import com.odder.mixedrecipes.MixedRecipes;
 import com.odder.mixedrecipes.integrations.IntegrationFlags;
-import com.odder.mixedrecipes.recipe.index.RecipeIndex;
-import com.odder.mixedrecipes.unlocks.requirements.OneOfRequirement;
+import com.odder.mixedrecipes.recipe.manifest.ClientManifest;
 import dev.emi.emi.api.EmiApi;
+import dev.emi.emi.api.recipe.EmiRecipeManager;
 import dev.emi.emi.api.stack.EmiStack;
 import dev.emi.emi.runtime.EmiReloadManager;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.crafting.RecipeManager;
 import vazkii.patchouli.common.book.Book;
 import vazkii.patchouli.common.book.BookRegistry;
 
 import java.util.*;
 
-public class EmiIndex extends RecipeIndex {
+public class EmiClientManifest extends ClientManifest {
     private static final Set<ResourceLocation> IGNORED_CATEGORIES = new HashSet<>(List.of(
             ResourceLocation.fromNamespaceAndPath("emi", "anvil_repairing"),
             ResourceLocation.fromNamespaceAndPath("emi", "tag"),
@@ -23,10 +22,32 @@ public class EmiIndex extends RecipeIndex {
             ResourceLocation.fromNamespaceAndPath("emi", "world_interaction") // TODO: remove this when we have a way to detect it
     ));
 
+    // EMI replaces its recipe manager instance on every reload, so identity tells us when there is new data.
+    private EmiRecipeManager lastBuiltFrom;
+
     @Override
-    protected RecipeIndex.IndexStatus tickRebuild(RecipeManager recipeManager) {
+    protected boolean isSourceChanged() {
+        if (!EmiReloadManager.isLoaded()) return false;
+        EmiRecipeManager current = EmiApi.getRecipeManager();
+        // EMI swaps in an empty placeholder manager when it clears data (e.g. on disconnect).
+        if (current.getRecipes().isEmpty()) return false;
+        return current != lastBuiltFrom;
+    }
+
+    @Override
+    protected void onBuildStarted() {
+        lastBuiltFrom = EmiApi.getRecipeManager();
+    }
+
+    @Override
+    protected void onInvalidated() {
+        lastBuiltFrom = null;
+    }
+
+    @Override
+    protected Status tickBuild() {
         if (!EmiReloadManager.isLoaded()) {
-            return IndexStatus.BUILDING;
+            return Status.BUILDING;
         }
 
         int unassignedIdCount = 0;
@@ -35,12 +56,11 @@ public class EmiIndex extends RecipeIndex {
         var recipes = EmiApi.getRecipeManager().getRecipes();
         for (var recipe : recipes) {
             if (recipe.getId() == null) {
-                unassignedIdCount +=1;
+                unassignedIdCount += 1;
                 continue;
             }
 
-            specialTypes.putIfAbsent(recipe.getCategory().getId().toLanguageKey(), 0);
-            specialTypes.put(recipe.getCategory().getId().toLanguageKey(), specialTypes.get(recipe.getCategory().getId().toLanguageKey()) + 1);
+            specialTypes.merge(recipe.getCategory().getId().toLanguageKey(), 1, Integer::sum);
 
             if (IGNORED_CATEGORIES.contains(recipe.getCategory().getId())) {
                 addDefaultUnlock(recipe.getId());
@@ -50,21 +70,22 @@ public class EmiIndex extends RecipeIndex {
             if (recipe.getId().getPath().startsWith("/")) continue;
 
             for (var input : recipe.getInputs()) {
-                var stacks = input.getEmiStacks()
+                var items = input.getEmiStacks()
                         .stream()
                         .map(EmiStack::getItemStack)
                         .filter(stack -> !stack.isEmpty())
+                        .map(ItemStack::getItem)
                         .distinct()
                         .toList();
 
-                var items = stacks.stream().map(ItemStack::getItem).toList();
+                addRequirement(recipe.getId(), items);
+            }
 
-                if (stacks.isEmpty()) continue;
-
-                OneOfRequirement req = OneOfRequirement.from(stacks);
-
-                addRequirementForRecipe(recipe.getId(), req);
-                items.forEach(item -> addItemForRecipe(item, recipe.getId()));
+            for (var output : recipe.getOutputs()) {
+                ItemStack stack = output.getItemStack();
+                if (!stack.isEmpty()) {
+                    addOutput(recipe.getId(), stack.getItem());
+                }
             }
         }
 
@@ -76,7 +97,7 @@ public class EmiIndex extends RecipeIndex {
 
             MixedRecipes.LOGGER.info("There are {} Patchouli books..", books.size());
 
-            for(Book book : books) {
+            for (Book book : books) {
                 Optional.ofNullable(EmiApi.getRecipeManager().getRecipe(book.id)).ifPresent(recipe -> {
                     addDefaultUnlock(recipe.getId());
                     MixedRecipes.LOGGER.debug("Patchouli detected, registering book recipe {}", recipe.getId());
@@ -87,9 +108,9 @@ public class EmiIndex extends RecipeIndex {
         MixedRecipes.LOGGER.warn("{}/{} recipes had no ID", unassignedIdCount, recipes.size());
 
         for (var type : specialTypes.keySet()) {
-            MixedRecipes.LOGGER.debug("Special type {} had count: {}",  type, specialTypes.get(type));
+            MixedRecipes.LOGGER.debug("Special type {} had count: {}", type, specialTypes.get(type));
         }
 
-        return IndexStatus.READY;
+        return Status.READY;
     }
 }

@@ -1,5 +1,8 @@
 package com.odder.mixedrecipes;
 
+import com.odder.mixedrecipes.smoke.ClientSmokeTest;
+import com.odder.mixedrecipes.smoke.SmokeTest;
+import com.odder.mixedrecipes.unlocks.client.ClientManifestSync;
 import com.odder.mixedrecipes.unlocks.client.ClientUnlocks;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.fml.ModContainer;
@@ -11,9 +14,15 @@ import net.neoforged.neoforge.common.NeoForge;
 @Mod(value = MixedRecipes.MODID, dist = Dist.CLIENT)
 public class MixedRecipesClient {
     public static final ClientUnlocks unlocks = new ClientUnlocks();
+    public static final ClientManifestSync manifestSync = new ClientManifestSync();
 
     public MixedRecipesClient(ModContainer container) {
         container.registerExtensionPoint(IConfigScreenFactory.class, ConfigurationScreen::new);
         NeoForge.EVENT_BUS.register(unlocks);
+        NeoForge.EVENT_BUS.register(manifestSync);
+
+        if (SmokeTest.isMode("client")) {
+            NeoForge.EVENT_BUS.register(new ClientSmokeTest());
+        }
     }
 }

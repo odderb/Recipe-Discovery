@@ -101,6 +101,22 @@ neoForge {
             systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
         }
 
+        // Self-checking boots used by scripts/smoke.ps1. Each logs "[Smoke] PASS" or "[Smoke] FAIL" and exits.
+        smokeServer {
+            server()
+            gameDirectory = project.file('run/smoke/server')
+            programArgument '--nogui'
+            systemProperty 'mixedrecipes.smoke', 'server'
+            disableIdeRun()
+        }
+        smokeClient {
+            client()
+            gameDirectory = project.file('run/smoke/client')
+            programArguments.addAll '--quickPlaySingleplayer', 'smoke'
+            systemProperty 'mixedrecipes.smoke', 'client'
+            disableIdeRun()
+        }
+
         data {
             data()
             programArguments.addAll '--mod', project.mod_id, '--all', '--output', file('src/generated/resources/').getAbsolutePath(), '--existing', file('src/main/resources/').getAbsolutePath()

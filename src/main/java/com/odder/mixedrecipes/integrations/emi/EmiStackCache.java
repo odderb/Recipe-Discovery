@@ -2,20 +2,19 @@ package com.odder.mixedrecipes.integrations.emi;
 
 import com.evandev.remi.feature.stackgroup.EmiGroupStack;
 import com.evandev.remi.feature.stackgroup.data.EmiStackGroup;
-import com.odder.mixedrecipes.Config;
 import com.odder.mixedrecipes.MixedRecipes;
-import com.odder.mixedrecipes.attachment.Attachments;
 import com.odder.mixedrecipes.integrations.IntegrationFlags;
-import com.odder.mixedrecipes.integrations.OutputItemsStackCache;
 import com.odder.mixedrecipes.integrations.StackCache;
+import com.odder.mixedrecipes.unlocks.client.ClientUnviewed;
+import com.odder.mixedrecipes.unlocks.client.ItemVisibility;
 import dev.emi.emi.api.stack.EmiIngredient;
 import dev.emi.emi.api.stack.EmiStack;
 import dev.emi.emi.config.SidebarType;
 import dev.emi.emi.runtime.EmiSidebars;
 import dev.emi.emi.screen.EmiScreenManager;
 import net.minecraft.client.Minecraft;
-import net.minecraft.core.Holder;
-import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
 
@@ -26,7 +25,6 @@ public class EmiStackCache implements StackCache {
     private final HashMap<SidebarType, List<? extends EmiIngredient>> cache = new HashMap<>();
     private final HashMap<SidebarType, Boolean> dirty = new HashMap<>();
     private final HashMap<SidebarType, List<? extends EmiIngredient>> lastProvided = new HashMap<>();
-    private final OutputItemsStackCache outputItemsStackCache = new OutputItemsStackCache();
 
     @Override
     public boolean isBusy() {
@@ -45,7 +43,7 @@ public class EmiStackCache implements StackCache {
     public void markDirty(SidebarType sidebarType) {
         if (dirty.getOrDefault(sidebarType, false)) return;
 
-        outputItemsStackCache.markDirty();
+        ItemVisibility.markDirty();
         dirty.put(sidebarType, true);
         var sidebar = EmiScreenManager.getPanelFor(sidebarType);
         if (sidebar != null) {
@@ -58,7 +56,7 @@ public class EmiStackCache implements StackCache {
         for(SidebarType sidebarType : SidebarType.values()) {
             markDirty(sidebarType);
         }
-        outputItemsStackCache.markDirty();
+        ItemVisibility.markDirty();
     }
 
     public Optional<List<? extends EmiIngredient>> getStacks(SidebarType sidebarType) {
@@ -84,41 +82,33 @@ public class EmiStackCache implements StackCache {
             return;
         }
 
-        var seen = player.getData(Attachments.SEEN_ITEMS)
-                .stream().map(Holder::value)
-                .collect(Collectors.toSet());
+        ItemVisibility.Filter visibility = ItemVisibility.snapshot(player);
 
-        var data = player
-                .getData(Attachments.UNVIEWED_ITEMS)
+        var data = ClientUnviewed.items()
                 .stream()
-                .map(BuiltInRegistries.ITEM::get)
                 .map(ItemStack::new)
                 .map(Ingredient::of)
                 .map(EmiIngredient::of)
                 .collect(Collectors.toSet());
 
-        boolean hideLocked = Config.HIDE_LOCKED_RECIPES.get();
         HashSet<EmiIngredient> groupIngredients = new HashSet<>();
 
         var sorted = original.stream()
                 .filter(ingredient -> {
-                    if (hideLocked) {
-                        List<EmiStack> stacks = ingredient.getEmiStacks();
+                    if (!visibility.hidesLocked()) return true;
 
-                        if (IntegrationFlags.REMI) {
-                            if (ingredient instanceof EmiGroupStack group) {
-                                stacks = group.getItems().stream().flatMap(item -> item.getEmiStacks().stream()).toList();
-                            }
-                        }
-                        boolean hasSeen = stacks.stream().anyMatch(stack -> seen.contains(stack.getItemStack().getItem()));
-                        if (hasSeen) {
-                            return true;
-                        }
+                    List<EmiStack> stacks = ingredient.getEmiStacks();
 
-                        return ingredient.getEmiStacks().stream().allMatch(stack -> outputItemsStackCache.isUnlocked(stack.getId()));
+                    if (IntegrationFlags.REMI) {
+                        if (ingredient instanceof EmiGroupStack group) {
+                            stacks = group.getItems().stream().flatMap(item -> item.getEmiStacks().stream()).toList();
+                        }
                     }
 
-                    return true;
+                    List<Item> represented = stacks.stream().map(stack -> stack.getItemStack().getItem()).toList();
+                    List<ResourceLocation> outputIds = ingredient.getEmiStacks().stream().map(EmiStack::getId).toList();
+
+                    return visibility.isVisible(represented, outputIds);
                 })
                 .peek(ingredient -> {
                     if (IntegrationFlags.REMI) {
