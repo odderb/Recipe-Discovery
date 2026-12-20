@@ -1,19 +1,30 @@
 package com.odder.mixedrecipes.smoke;
 
+import com.odder.mixedrecipes.MixedRecipes;
 import com.odder.mixedrecipes.MixedRecipesClient;
 import com.odder.mixedrecipes.attachment.Attachments;
-import com.odder.mixedrecipes.integrations.IntegrationFlags;
+import com.odder.mixedrecipes.integrations.Backends;
+import com.odder.mixedrecipes.recipe.index.RecipeEntry;
+import com.odder.mixedrecipes.recipe.manifest.ClientManifest;
+import com.odder.mixedrecipes.unlocks.UnlockTracker;
 import com.odder.mixedrecipes.unlocks.client.ClientUnviewed;
+import com.odder.mixedrecipes.unlocks.client.RecipeGate;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.server.IntegratedServer;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.alchemy.PotionContents;
+import net.minecraft.world.item.alchemy.Potions;
 import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.neoforge.client.event.ClientChatReceivedEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 
 import java.util.List;
+import java.util.stream.Stream;
 
 /**
  * Client smoke test, started with {@code --quickPlaySingleplayer} (or {@code --quickPlayMultiplayer}):
@@ -33,12 +44,24 @@ public final class ClientSmokeTest {
     private static final ResourceLocation OAK_PLANKS = ResourceLocation.withDefaultNamespace("oak_planks");
     private static final ResourceLocation OAK_WOOD = ResourceLocation.withDefaultNamespace("oak_wood");
 
+    // Stand-ins for recipes only another player's viewer has. The second is added after the player has seen its input.
+    private static final ResourceLocation FOREIGN = ResourceLocation.fromNamespaceAndPath(MixedRecipes.MODID, "smoke_foreign");
+    private static final ResourceLocation FOREIGN_LATE = ResourceLocation.fromNamespaceAndPath(MixedRecipes.MODID, "smoke_foreign_late");
+
     private enum Stage { LOADING, JOINING, EXCHANGING, UNLOCKING, INVENTORY, VIEWING, DONE }
 
     private Stage stage = Stage.LOADING;
     private long startedAt = -1;
     private long stageStartedAt;
     private int stageTicks;
+    private int reportedUnlocks;
+
+    @SubscribeEvent
+    private void onSystemMessage(ClientChatReceivedEvent.System ev) {
+        if (ev.getMessage().getContents() instanceof TranslatableContents text && text.getKey().startsWith("mixedrecipes.recipes_unlocked")) {
+            reportedUnlocks += Integer.parseInt(String.valueOf(text.getArgs()[0]));
+        }
+    }
 
     @SubscribeEvent
     private void onClientTick(ClientTickEvent.Post ev) {
@@ -114,7 +137,8 @@ public final class ClientSmokeTest {
             server.execute(() -> {
                 var serverPlayer = server.getPlayerList().getPlayer(playerId);
                 if (serverPlayer != null) {
-                    serverPlayer.getInventory().add(new ItemStack(Items.OAK_LOG));
+                    UnlockTracker.INSTANCE.index().enqueue("smoke", List.of(foreignRecipe(FOREIGN)),
+                            () -> serverPlayer.getInventory().add(new ItemStack(Items.OAK_LOG)));
                 }
             });
             SmokeTest.step("Gave the player an oak log ({} recipes unlocked so far), waiting for {}", unlocks.size(), OAK_PLANKS);
@@ -132,14 +156,40 @@ public final class ClientSmokeTest {
                 finish(mc, SmokeTest.fail("{} and {} should be unviewed after unlocking", OAK_PLANKS, OAK_WOOD));
                 return;
             }
-            if (!ClientUnviewed.items().contains(Items.OAK_PLANKS)) {
+            if (!ClientUnviewed.items().contains(new ItemStack(Items.OAK_PLANKS))) {
                 finish(mc, SmokeTest.fail("oak planks should be highlighted while {} is unviewed", OAK_PLANKS));
                 return;
             }
 
-            if (IntegrationFlags.EMI) {
+            // The recipe from "another viewer" unlocks as well, but must not be counted.
+            int expected = ClientUnviewed.recipes().size() - 1;
+            if (!ClientUnviewed.isUnviewed(FOREIGN) || reportedUnlocks != expected) {
+                finish(mc, SmokeTest.fail("the player was told about {} unlocked recipes instead of {}", reportedUnlocks, expected));
+                return;
+            }
+            if (MixedRecipesClient.manifestSync.hasManifest()) {
+                if (brewingWith(Items.NETHER_WART).isEmpty() || brewingWith(Items.GHAST_TEAR).isEmpty()) {
+                    finish(mc, SmokeTest.fail("the manifest has no brewing recipes"));
+                    return;
+                }
+                if (Stream.of(Items.NETHER_WART, Items.GHAST_TEAR).flatMap(item -> brewingWith(item).stream()).anyMatch(RecipeGate::isUnlocked)) {
+                    finish(mc, SmokeTest.fail("brewing recipes are unlocked before seeing their ingredients"));
+                    return;
+                }
+            }
+            MixedRecipesClient.manifestSync.manifest().ifPresent(manifest -> announceAgain(mc, manifest.hash()));
+
+            Backends.Backend viewer = Backends.active();
+            if (viewer == Backends.Backend.EMI) {
                 if (!EmiSmokeActions.openRecipesFor(Items.OAK_PLANKS)) {
                     finish(mc, SmokeTest.fail("EMI didn't open its recipe screen"));
+                }
+            } else if (viewer == Backends.Backend.JEI) {
+                var problem = JeiSmokeActions.findProblem(OAK_PLANKS);
+                if (problem.isPresent()) {
+                    finish(mc, SmokeTest.fail(problem.get()));
+                } else if (!JeiSmokeActions.openRecipesFor(Items.OAK_PLANKS)) {
+                    finish(mc, SmokeTest.fail("JEI didn't open its recipe screen"));
                 }
             } else {
                 ClientUnviewed.markViewed(List.of(OAK_PLANKS));
@@ -154,13 +204,49 @@ public final class ClientSmokeTest {
         var onServer = serverPlayer.getData(Attachments.UNVIEWED_RECIPES);
         if (ClientUnviewed.isUnviewed(OAK_PLANKS) || onServer.contains(OAK_PLANKS)) {
             finish(mc, SmokeTest.fail("{} is still unviewed after viewing it", OAK_PLANKS));
-        } else if (ClientUnviewed.items().contains(Items.OAK_PLANKS)) {
+        } else if (ClientUnviewed.items().contains(new ItemStack(Items.OAK_PLANKS))) {
             finish(mc, SmokeTest.fail("oak planks are still highlighted after viewing {}", OAK_PLANKS));
         } else if (!ClientUnviewed.isUnviewed(OAK_WOOD) || !onServer.contains(OAK_WOOD)) {
             finish(mc, SmokeTest.fail("viewing {} also marked {} as viewed", OAK_PLANKS, OAK_WOOD));
+        } else if (MixedRecipesClient.manifestSync.hasManifest() && !serverPlayer.getData(Attachments.UNLOCKED_RECIPES).contains(FOREIGN_LATE)) {
+            finish(mc, SmokeTest.fail("seen items weren't rechecked after announcing a manifest the server already has"));
+        } else if (!brewingWith(Items.NETHER_WART).stream().allMatch(RecipeGate::isUnlocked)) {
+            finish(mc, SmokeTest.fail("brewing with nether wart is still locked after seeing it and a potion"));
+        } else if (brewingWith(Items.GHAST_TEAR).stream().anyMatch(RecipeGate::isUnlocked)) {
+            finish(mc, SmokeTest.fail("brewing with a ghast tear unlocked without seeing one"));
+        } else if (MixedRecipesClient.manifestSync.hasManifest() && !ClientUnviewed.items().contains(PotionContents.createItemStack(Items.POTION, Potions.AWKWARD))) {
+            finish(mc, SmokeTest.fail("awkward potions should be highlighted after unlocking them"));
+        } else if (ClientUnviewed.items().contains(PotionContents.createItemStack(Items.POTION, Potions.REGENERATION))) {
+            finish(mc, SmokeTest.fail("regeneration potions are highlighted, but only awkward ones were unlocked"));
         } else {
             pass(mc);
         }
+    }
+
+    /** Does what joining with a manifest the server already has does, with a recipe added since the last check. */
+    private static void announceAgain(Minecraft mc, long hash) {
+        var server = mc.getSingleplayerServer();
+        var playerId = mc.player.getUUID();
+        server.execute(() -> UnlockTracker.INSTANCE.index().enqueue("smoke-late", List.of(foreignRecipe(FOREIGN_LATE)), () -> {
+            var serverPlayer = server.getPlayerList().getPlayer(playerId);
+            UnlockTracker.INSTANCE.manifests().onHash(serverPlayer, hash);
+            serverPlayer.getInventory().add(new ItemStack(Items.NETHER_WART));
+            serverPlayer.getInventory().add(PotionContents.createItemStack(Items.POTION, Potions.WATER));
+        }));
+    }
+
+    /** The viewer's recipes that brew a drinkable potion with this ingredient. Empty without a viewer. */
+    private static List<ResourceLocation> brewingWith(Item ingredient) {
+        return MixedRecipesClient.manifestSync.manifest().map(ClientManifest::entries).orElse(List.of()).stream()
+                .filter(entry -> entry.outputs().contains(Items.POTION))
+                .filter(entry -> entry.requirements().stream().anyMatch(oneOf -> oneOf.contains(Items.POTION)))
+                .filter(entry -> entry.requirements().stream().anyMatch(oneOf -> oneOf.contains(ingredient)))
+                .map(RecipeEntry::id)
+                .toList();
+    }
+
+    private static RecipeEntry foreignRecipe(ResourceLocation id) {
+        return new RecipeEntry(id, List.of(List.of(Items.OAK_LOG)), List.of(Items.DIAMOND), false);
     }
 
     private void pass(Minecraft mc) {

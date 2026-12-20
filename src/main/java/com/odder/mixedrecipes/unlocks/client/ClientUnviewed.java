@@ -10,14 +10,12 @@ import com.odder.mixedrecipes.recipe.manifest.ClientManifest;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Collections;
 import java.util.HashSet;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -30,7 +28,7 @@ public final class ClientUnviewed {
      * Items derived from one particular state. The unviewed set and manifest entries are replaced rather than
      * modified when they change, so comparing identity is enough to know whether this is still current.
      */
-    private record Derived(Set<ResourceLocation> recipes, List<RecipeEntry> entries, Set<Item> items) {}
+    private record Derived(Set<ResourceLocation> recipes, List<RecipeEntry> entries, UnviewedItems items) {}
 
     // Recipe viewers may read this from their reload threads.
     private static volatile Derived derived;
@@ -51,36 +49,34 @@ public final class ClientUnviewed {
      * Every item produced by an unviewed recipe. With a recipe viewer this is empty until its manifest is built, and
      * leaves out recipes the viewer doesn't have, since the player would have no way to view those.
      */
-    public static Set<Item> items() {
+    public static UnviewedItems items() {
         LocalPlayer player = Minecraft.getInstance().player;
         Set<ResourceLocation> recipes = recipes();
-        if (player == null || recipes.isEmpty()) return Set.of();
+        if (player == null || recipes.isEmpty()) return UnviewedItems.EMPTY;
 
         // Null without a recipe viewer.
-        List<RecipeEntry> entries = MixedRecipesClient.manifestSync.manifest().map(ClientManifest::entries).orElse(null);
+        ClientManifest manifest = MixedRecipesClient.manifestSync.manifest().orElse(null);
+        List<RecipeEntry> entries = manifest == null ? null : manifest.entries();
 
         Derived current = derived;
         if (current != null && current.recipes == recipes && current.entries == entries) {
             return current.items;
         }
 
-        Set<Item> items = new LinkedHashSet<>();
-        if (entries != null) {
+        List<ItemStack> outputs = new ArrayList<>();
+        if (manifest != null) {
             for (RecipeEntry entry : entries) {
                 if (recipes.contains(entry.id())) {
-                    items.addAll(entry.outputs());
+                    outputs.addAll(manifest.outputStacks(entry.id()));
                 }
             }
         } else {
             for (var recipe : RecipeUtilities.getRecipes(player.connection.getRecipeManager(), recipes)) {
-                var result = recipe.value().getResultItem(player.registryAccess());
-                if (!result.isEmpty()) {
-                    items.add(result.getItem());
-                }
+                outputs.add(recipe.value().getResultItem(player.registryAccess()));
             }
         }
 
-        Set<Item> result = Collections.unmodifiableSet(items);
+        UnviewedItems result = new UnviewedItems(outputs, manifest == null ? ItemStack::getItem : manifest::variantOf);
         derived = new Derived(recipes, entries, result);
         return result;
     }

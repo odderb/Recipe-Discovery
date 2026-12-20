@@ -28,6 +28,8 @@ public class OutputItemsStackCache implements StackCache {
         locationsWithOutputs.clear();
 
         var player = Minecraft.getInstance().player;
+        if (player == null) return;
+
         var recipes = RecipeUtilities.getRecipes(
                 player.connection.getRecipeManager(),
                 player.getData(Attachments.UNLOCKED_RECIPES)

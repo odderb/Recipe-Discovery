@@ -31,6 +31,7 @@ public class MixedRecipes {
     public MixedRecipes(IEventBus modEventBus, ModContainer modContainer) {
         IntegrationFlags.REMI = ModList.get().isLoaded("remi");
         IntegrationFlags.EMI = ModList.get().isLoaded("emi");
+        IntegrationFlags.JEI = ModList.get().isLoaded("jei");
         IntegrationFlags.PATCHOULI = ModList.get().isLoaded("patchouli");
 
         modContainer.registerConfig(ModConfig.Type.COMMON, Config.SPEC);

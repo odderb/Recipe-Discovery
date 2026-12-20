@@ -2,6 +2,7 @@ package com.odder.mixedrecipes.integrations.emi;
 
 import com.odder.mixedrecipes.MixedRecipes;
 import com.odder.mixedrecipes.integrations.IntegrationFlags;
+import com.odder.mixedrecipes.recipe.RecipeUtilities;
 import com.odder.mixedrecipes.recipe.manifest.ClientManifest;
 import dev.emi.emi.api.EmiApi;
 import dev.emi.emi.api.recipe.EmiRecipeManager;
@@ -45,6 +46,11 @@ public class EmiClientManifest extends ClientManifest {
     }
 
     @Override
+    public Object variantOf(ItemStack stack) {
+        return EmiStack.of(stack);
+    }
+
+    @Override
     protected Status tickBuild() {
         if (!EmiReloadManager.isLoaded()) {
             return Status.BUILDING;
@@ -62,12 +68,13 @@ public class EmiClientManifest extends ClientManifest {
 
             specialTypes.merge(recipe.getCategory().getId().toLanguageKey(), 1, Integer::sum);
 
+            // TODO: track these (sooon), until then everyone has them unlocked
+            if (RecipeUtilities.isGenerated(recipe.getId())) continue;
+
+            addRecipe(recipe.getId());
             if (IGNORED_CATEGORIES.contains(recipe.getCategory().getId())) {
                 addDefaultUnlock(recipe.getId());
             }
-
-            // TODO: remove this and enable special recipe support (sooon)
-            if (recipe.getId().getPath().startsWith("/")) continue;
 
             for (var input : recipe.getInputs()) {
                 var items = input.getEmiStacks()
@@ -82,10 +89,7 @@ public class EmiClientManifest extends ClientManifest {
             }
 
             for (var output : recipe.getOutputs()) {
-                ItemStack stack = output.getItemStack();
-                if (!stack.isEmpty()) {
-                    addOutput(recipe.getId(), stack.getItem());
-                }
+                addOutput(recipe.getId(), output.getItemStack());
             }
         }
 
