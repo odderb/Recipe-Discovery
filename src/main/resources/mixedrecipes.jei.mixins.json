@@ -1,0 +1,37 @@
+{
+  "required": true,
+  "package": "com.odder.mixedrecipes.integrations.jei.mixin",
+  "plugin": "com.odder.mixedrecipes.integrations.jei.JeiMixinPlugin",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "BookmarkListAccessor",
+    "BookmarkListMixin",
+    "BookmarkOverlayMixin",
+    "IngredientFilterMixin",
+    "IngredientGridAnchorMixin",
+    "IngredientGridDirectMixin",
+    "IngredientGridDirtyMixin",
+    "IngredientListRendererMixin",
+    "IngredientListSlotMixin",
+    "LookupHistoryMixin",
+    "RecipeBookmarkElementFieldsMixin",
+    "RecipeBookmarkElementMapMixin",
+    "RecipeBookmarkElementMixin",
+    "RecipeBookmarkMixin",
+    "RecipeCategoryTabAccessor",
+    "RecipeGuiLogicAccessor",
+    "RecipeGuiTabAccessor",
+    "RecipeGuiTabsMixin",
+    "RecipeLayoutAccessor",
+    "RecipeLayoutMixin",
+    "RecipeManagerMixin",
+    "RecipeTransferMixin",
+    "RecipeTransferUtilMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  },
+  "overwrites": {
+    "requireAnnotations": true
+  }
+}

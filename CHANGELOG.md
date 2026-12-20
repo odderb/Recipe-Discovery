@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.7.0
+
+**New**
+- JEI support! Needs JEI 19.27.0.335 or newer. If you have both EMI and JEI installed, EMI is used.
+  - Locked recipes show as a card with what they make, plus the ingredients you've already found. You can't fill the crafting grid with them from JEI.
+  - "Hide locked recipes" also hides items in the item list, bookmarks and lookup history.
+  - "New" markers show on items and recipe tabs, and new items are listed first.
+  - Multiplayer servers learn modded recipes from players who have JEI, the same as with EMI.
+  - The "Unviewed" tab needs REMI, which only works with EMI, so it isn't available with JEI.
+
+**Changed**
+- Brewing recipes in EMI now unlock once you've found their ingredients. Before, they always stayed locked.
+
+**Fixed**
+- With EMI or JEI, "new" markers now only show on the exact potion you unlocked, not on every potion. This also works for other items that come in variants, and the REMI "Unviewed" tab now lists those exact variants too.
+- Recipes that can't be unlocked, like composting or tag listings, are no longer shown as locked forever.
+- EMI recipes that use or make no items (for example, fluids only) are no longer locked forever.
+- The "recipes unlocked" message no longer counts recipes that only other players' recipe viewers have.
+- With EMI or JEI, recipes you already qualify for now unlock when you join a server, even ones it learned while you were offline. This also covers switching to another recipe viewer.
+
 ## 1.6.0
 
 **New**

@@ -27,16 +27,7 @@ public class CreativeTab {
         public void accept(CreativeModeTab.ItemDisplayParameters itemDisplayParameters, CreativeModeTab.Output output) {
             if (FMLEnvironment.dist != Dist.CLIENT) return;
 
-            ClientUnviewed.items()
-                    .stream()
-                    .peek(item -> {
-                        if (item.getDefaultInstance().getCount() != 1) {
-                            MixedRecipes.LOGGER.warn("Item \"{}\" is unviewed and lacks a default count of 1!", item.getDefaultInstance().getDisplayName());
-                        }
-                    })
-                    .filter(item -> item.getDefaultInstance().getCount() == 1)
-                    .map(item -> item.getDefaultInstance().copyWithCount(1))
-                    .forEach(output::accept);
+            ClientUnviewed.items().stacks().forEach(output::accept);
         }
     }
 

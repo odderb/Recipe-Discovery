@@ -2,6 +2,7 @@ package com.odder.mixedrecipes.integrations;
 
 import com.odder.mixedrecipes.MixedRecipes;
 import com.odder.mixedrecipes.integrations.emi.EmiClientManifest;
+import com.odder.mixedrecipes.integrations.jei.JeiClientManifest;
 import com.odder.mixedrecipes.recipe.manifest.ClientManifest;
 
 import java.util.Optional;
@@ -15,6 +16,7 @@ import java.util.Optional;
 public final class Backends {
     public enum Backend {
         EMI,
+        JEI,
         VANILLA
     }
 
@@ -22,6 +24,7 @@ public final class Backends {
 
     public static Backend active() {
         if (IntegrationFlags.EMI) return Backend.EMI;
+        if (IntegrationFlags.JEI) return Backend.JEI;
         return Backend.VANILLA;
     }
 
@@ -31,6 +34,10 @@ public final class Backends {
             case EMI -> {
                 MixedRecipes.LOGGER.info("EMI detected, using EMI as the client manifest source.");
                 yield Optional.of(new EmiClientManifest());
+            }
+            case JEI -> {
+                MixedRecipes.LOGGER.info("JEI detected, using JEI as the client manifest source.");
+                yield Optional.of(new JeiClientManifest());
             }
             case VANILLA -> {
                 MixedRecipes.LOGGER.info("No recipe viewer detected, the server's vanilla index will be used.");

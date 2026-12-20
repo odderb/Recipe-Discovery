@@ -112,6 +112,11 @@ public class ServerIndex {
         return recipesByItem.getOrDefault(item, Collections.emptySet());
     }
 
+    /** Whether the server has this recipe itself, rather than only knowing it from a client's recipe viewer. */
+    public boolean isServerRecipe(ResourceLocation recipeId) {
+        return baseEntries.containsKey(recipeId);
+    }
+
     public List<RecipeUnlockRequirement> getRequirements(ResourceLocation recipeId) {
         return requirements.getOrDefault(recipeId, Collections.emptyList());
     }

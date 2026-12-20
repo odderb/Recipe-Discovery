@@ -15,8 +15,6 @@ import dev.emi.emi.screen.EmiScreenManager;
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.crafting.Ingredient;
 
 import java.util.*;
 import java.util.stream.Collectors;
@@ -84,11 +82,9 @@ public class EmiStackCache implements StackCache {
 
         ItemVisibility.Filter visibility = ItemVisibility.snapshot(player);
 
-        var data = ClientUnviewed.items()
+        var data = ClientUnviewed.items().stacks()
                 .stream()
-                .map(ItemStack::new)
-                .map(Ingredient::of)
-                .map(EmiIngredient::of)
+                .map(EmiStack::of)
                 .collect(Collectors.toSet());
 
         HashSet<EmiIngredient> groupIngredients = new HashSet<>();

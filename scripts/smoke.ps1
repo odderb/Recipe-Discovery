@@ -3,7 +3,7 @@
 Boots the game with the mod's built-in smoke test and reports PASS/FAIL.
 
 .DESCRIPTION
-By default runs every case (no recipe viewer, EMI, EMI + REMI), each with a dedicated server stage followed by a
+By default runs every case (no recipe viewer, EMI, EMI + REMI, several JEI versions, EMI + JEI), each with a dedicated server stage followed by a
 singleplayer client stage. The exit code is 0 only if every stage passed.
 
 The server stage creates a flat world in run/smoke/server/world. The client stage copies it fresh into
@@ -15,7 +15,9 @@ Logs of every stage are kept in run/smoke/logs until the next run. Don't start t
 server, client or all (default).
 
 .PARAMETER Case
-Which recipe viewers to test with: none, emi, remi (REMI always includes EMI). Defaults to all three.
+Which recipe viewers to test with: none, emi, remi (REMI always includes EMI), jei (the version
+compiled against), emi-jei, or an older JEI that needs different mixins: jei-19.27 (oldest supported), jei-19.32, jei-19.39,
+jei-19.52, jei-19.57, jei-19.71. Defaults to all.
 
 .PARAMETER With
 Extra optional mods from build.gradle, without the "with" prefix, e.g. Patchouli or Supplementaries.
@@ -38,8 +40,8 @@ param(
     [ValidateSet('all', 'server', 'client')]
     [string]$Stage = 'all',
 
-    [ValidateSet('none', 'emi', 'remi')]
-    [string[]]$Case = @('none', 'emi', 'remi'),
+    [ValidateSet('none', 'emi', 'remi', 'jei', 'emi-jei', 'jei-19.27', 'jei-19.32', 'jei-19.39', 'jei-19.52', 'jei-19.57', 'jei-19.71')]
+    [string[]]$Case = @('none', 'emi', 'remi', 'jei', 'emi-jei', 'jei-19.27', 'jei-19.32', 'jei-19.39', 'jei-19.52', 'jei-19.57', 'jei-19.71'),
 
     [string[]]$With = @(),
 
@@ -61,10 +63,18 @@ $CaseArgs = @{
     none = @()
     emi  = @('-PwithEmi')
     remi = @('-PwithEmi', '-PwithReliable')
+    jei  = @('-PwithJei')
+    'emi-jei' = @('-PwithEmi', '-PwithJei')
+    'jei-19.27' = @('-PwithJei', '-PjeiRuntime=19.27.0.335')
+    'jei-19.32' = @('-PwithJei', '-PjeiRuntime=19.32.0.359')
+    'jei-19.39' = @('-PwithJei', '-PjeiRuntime=19.39.0.372')
+    'jei-19.52' = @('-PwithJei', '-PjeiRuntime=19.52.0.424')
+    'jei-19.57' = @('-PwithJei', '-PjeiRuntime=19.57.0.451')
+    'jei-19.71' = @('-PwithJei', '-PjeiRuntime=19.71.0.475', '-PjeiConfigRuntime=0.7.1')
 }
 $ExtraArgs = @($With | ForEach-Object { "-Pwith$_" })
 
-# Mixin logs "Error loading class" warnings for optional mods (EMI, REMI) that aren't installed; those are expected.
+# Mixin logs "Error loading class" warnings for optional mods (EMI, REMI, JEI) that aren't installed; those are expected.
 $IgnorePattern = '\[mixin/\]: Error loading class'
 $FailurePattern = 'Mixin apply failed|Mixin transformation of .* failed|NoClassDefFoundError|ClassNotFoundException|Exception caught during firing event|\[Smoke\] FAIL'
 

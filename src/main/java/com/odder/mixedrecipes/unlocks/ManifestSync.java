@@ -6,11 +6,13 @@ import com.odder.mixedrecipes.packet.RequestManifestPacket;
 import com.odder.mixedrecipes.recipe.index.RecipeEntry;
 import com.odder.mixedrecipes.recipe.index.ServerIndex;
 import com.odder.mixedrecipes.recipe.manifest.ManifestLog;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.util.*;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 
 /**
  * Server side of manifest uploads. Clients announce their manifest hash; the first client with an unknown hash is
@@ -37,21 +39,38 @@ public class ManifestSync {
 
     private final ServerIndex index;
     private final Consumer<Long> onMerged;
+    private final Consumer<ServerPlayer> onAlreadyKnown;
 
     /** Hashes whose upload finished and are queued in or merged into the index. */
     private final Set<Long> receivedHashes = new HashSet<>();
     /** Subset of {@link #receivedHashes} that is fully merged. */
     private final Set<Long> mergedHashes = new HashSet<>();
+    /** The recipes in each received manifest. */
+    private final Map<Long, Set<ResourceLocation>> recipesByHash = new HashMap<>();
     private final Map<Long, Transfer> transfers = new HashMap<>();
     /** The hash each player last announced, so they can be told when it merges. */
     private final Map<ServerPlayer, Long> announced = new HashMap<>();
 
     /**
-     * @param onMerged runs on the server thread once an uploaded manifest is fully merged into the index
+     * @param onMerged       runs on the server thread once an uploaded manifest is fully merged into the index
+     * @param onAlreadyKnown runs when a player announces a manifest that was merged before
      */
-    public ManifestSync(ServerIndex index, Consumer<Long> onMerged) {
+    public ManifestSync(ServerIndex index, Consumer<Long> onMerged, Consumer<ServerPlayer> onAlreadyKnown) {
         this.index = index;
         this.onMerged = onMerged;
+        this.onAlreadyKnown = onAlreadyKnown;
+    }
+
+    /**
+     * Whether the player can look this recipe up. The index combines the recipes of everyone's viewers, and those can
+     * have different ids for the same recipe. Without a viewer, or until its manifest is merged, only the server's own
+     * recipes count.
+     */
+    public boolean isVisibleTo(ServerPlayer player, ResourceLocation recipeId) {
+        Long hash = announced.get(player);
+        return hash != null && mergedHashes.contains(hash)
+                ? recipesByHash.get(hash).contains(recipeId)
+                : index.isServerRecipe(recipeId);
     }
 
     /** Forget every manifest. Call whenever the index is rebuilt; clients re-announce after their viewer reloads. */
@@ -60,6 +79,7 @@ public class ManifestSync {
                 reason, receivedHashes.size(), transfers.size());
         receivedHashes.clear();
         mergedHashes.clear();
+        recipesByHash.clear();
         transfers.clear();
         announced.clear();
     }
@@ -79,6 +99,7 @@ public class ManifestSync {
 
         if (mergedHashes.contains(hash)) {
             MixedRecipes.LOGGER.info(ManifestLog.PREFIX + "{} announced manifest {}: already merged, no upload needed", name, ManifestLog.hash(hash));
+            onAlreadyKnown.accept(player);
             status(player, hash, ManifestStatusPacket.Status.ALREADY_KNOWN);
             return;
         }
@@ -159,6 +180,7 @@ public class ManifestSync {
                 ManifestLog.since(transfer.firstChunkAt), ManifestLog.since(transfer.requestedAt));
 
         long hash = transfer.hash;
+        recipesByHash.put(hash, entries.stream().map(RecipeEntry::id).collect(Collectors.toSet()));
         index.enqueue(ManifestLog.hash(hash), entries, () -> {
             mergedHashes.add(hash);
             onMerged.accept(hash);

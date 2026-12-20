@@ -6,11 +6,11 @@ import com.odder.mixedrecipes.integrations.StackCacheManager;
 import com.odder.mixedrecipes.integrations.emi.EmiStackCache;
 import com.odder.mixedrecipes.unlocks.client.ClientUnviewed;
 import com.odder.mixedrecipes.unlocks.client.UnviewedBadge;
+import com.odder.mixedrecipes.unlocks.client.UnviewedItems;
 import dev.emi.emi.api.stack.EmiIngredient;
 import dev.emi.emi.runtime.EmiDrawContext;
 import dev.emi.emi.screen.EmiScreenManager;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.world.item.Item;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -18,7 +18,6 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.util.List;
-import java.util.Set;
 
 @Mixin(value = EmiScreenManager.ScreenSpace.class, priority = 2000, remap = false)
 public abstract class ScreenSpaceMixin {
@@ -46,7 +45,7 @@ public abstract class ScreenSpaceMixin {
     @Inject(method = "render", at = @At("TAIL"))
     private void mixedrecipes$render(EmiDrawContext context, int mouseX, int mouseY, float delta, int startIndex, CallbackInfo ci) {
         EmiScreenManager.ScreenSpace self = (EmiScreenManager.ScreenSpace)((Object)this);
-        Set<Item> unviewed = ClientUnviewed.items();
+        UnviewedItems unviewed = ClientUnviewed.items();
 
         if (unviewed.isEmpty()) return;
 
@@ -65,7 +64,7 @@ public abstract class ScreenSpaceMixin {
                 int y = cy;
                 EmiIngredient stack = stacks.get(i++);
                 boolean highlight = stack.getEmiStacks().stream().anyMatch(ingredient ->
-                        unviewed.contains(ingredient.getItemStack().getItem()));
+                        unviewed.contains(ingredient.getItemStack()));
 
                 if (highlight) {
                     UnviewedBadge.draw(g, x, y);

@@ -28,7 +28,7 @@ public class UnlockTracker {
     public static final UnlockTracker INSTANCE = new UnlockTracker();
 
     private final ServerIndex index = new ServerIndex();
-    private final ManifestSync manifests = new ManifestSync(index, this::onManifestMerged);
+    private final ManifestSync manifests = new ManifestSync(index, this::onManifestMerged, this::recheckUnlocks);
 
     private final HashMap<ServerPlayer, Collection<ResourceLocation>> owedUnlocks = new HashMap<>();
 
@@ -105,13 +105,16 @@ public class UnlockTracker {
         long start = System.nanoTime();
         var players = server.getPlayerList().getPlayers();
         for (ServerPlayer player : players) {
-            grantMissingDefaults(player);
-
-            var seen = player.getData(Attachments.SEEN_ITEMS).stream().map(Holder::value).toList();
-            unlockFromItems(player, seen);
+            recheckUnlocks(player);
         }
 
         MixedRecipes.LOGGER.info(ManifestLog.PREFIX + "Rechecked unlocks for {} player(s) after manifest {} merged in {}", players.size(), ManifestLog.hash(hash), ManifestLog.since(start));
+    }
+
+    /** Unlock what the player already qualifies for, for when they or the index may have changed since the last check. */
+    private void recheckUnlocks(ServerPlayer player) {
+        grantMissingDefaults(player);
+        unlockFromItems(player, player.getData(Attachments.SEEN_ITEMS).stream().map(Holder::value).toList());
     }
 
     private void grantMissingDefaults(ServerPlayer player) {
@@ -169,11 +172,13 @@ public class UnlockTracker {
         if (unlocked.isEmpty()) return;
 
         registerUnlock(player, unlocked);
-        Component unlockMsg = Component.translatable("mixedrecipes.recipes_unlocked", unlocked.size());
-        if (unlocked.size() > 1) {
-            unlockMsg = Component.translatable("mixedrecipes.recipes_unlocked_plural", unlocked.size());
-        }
-        player.sendSystemMessage(unlockMsg);
+
+        // Recipes only other players' viewers have are unlocked too, in case this player switches, but aren't news.
+        long visible = unlocked.stream().filter(id -> manifests.isVisibleTo(player, id)).count();
+        if (visible == 0) return;
+
+        String key = visible == 1 ? "mixedrecipes.recipes_unlocked" : "mixedrecipes.recipes_unlocked_plural";
+        player.sendSystemMessage(Component.translatable(key, visible));
     }
 
     private void handleOwedRecipes(ServerPlayer player) {
