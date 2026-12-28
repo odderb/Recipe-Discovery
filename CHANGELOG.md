@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.8.0
+
+**New**
+- New `/recipe` commands for operators:
+  - `/recipe unlock` and `/recipe lock` work on one recipe, every recipe for an item, or all recipes.
+  - `/recipe info` shows how many recipes a player has unlocked and how many items they've found.
+  - `/recipe check` shows whether a player has a recipe and which ingredients they've found.
+- Unlocked recipes now show in a toast, and that includes recipes only your recipe viewer knows about. You can switch it to chat, the action bar or nothing.
+- Locked recipes now show how many of their ingredients you've found.
+- New server settings:
+  - Always unlock recipes from chosen mods, recipe types or recipe IDs.
+  - Hide which ingredients of a locked recipe you've already found.
+  - Change how often inventories are checked for new items.
+
+**Fixed**
+- Works with Just Enough Threads. Recipes it merges together no longer unlock too early.
 ## 1.7.0
 
 **New**
