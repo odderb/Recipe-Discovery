@@ -3,7 +3,7 @@ package com.odder.mixedrecipes.packet;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 
 public class Packets {
-    private static final String VERSION = "3";
+    private static final String VERSION = "4";
 
     public static void register(RegisterPayloadHandlersEvent event) {
         var reg = event.registrar(VERSION);
@@ -16,6 +16,11 @@ public class Packets {
             NotifyUnlocksPacket.TYPE,
             NotifyUnlocksPacket.STREAM_CODEC,
             NotifyUnlocksPacket::handle
+        );
+        reg.playToClient(
+            RecipesUnlockedPacket.TYPE,
+            RecipesUnlockedPacket.STREAM_CODEC,
+            RecipesUnlockedPacket::handle
         );
         reg.playToServer(
             ManifestHashPacket.TYPE,

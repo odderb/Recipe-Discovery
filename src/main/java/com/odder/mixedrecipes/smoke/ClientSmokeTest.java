@@ -6,13 +6,14 @@ import com.odder.mixedrecipes.attachment.Attachments;
 import com.odder.mixedrecipes.integrations.Backends;
 import com.odder.mixedrecipes.recipe.index.RecipeEntry;
 import com.odder.mixedrecipes.recipe.manifest.ClientManifest;
+import com.odder.mixedrecipes.recipe.manifest.ManifestOrigin;
 import com.odder.mixedrecipes.unlocks.UnlockTracker;
 import com.odder.mixedrecipes.unlocks.client.ClientUnviewed;
 import com.odder.mixedrecipes.unlocks.client.RecipeGate;
+import com.odder.mixedrecipes.unlocks.client.UnlockNotifications;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.server.IntegratedServer;
-import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -20,7 +21,6 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.alchemy.PotionContents;
 import net.minecraft.world.item.alchemy.Potions;
 import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.neoforge.client.event.ClientChatReceivedEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 
 import java.util.List;
@@ -56,11 +56,8 @@ public final class ClientSmokeTest {
     private int stageTicks;
     private int reportedUnlocks;
 
-    @SubscribeEvent
-    private void onSystemMessage(ClientChatReceivedEvent.System ev) {
-        if (ev.getMessage().getContents() instanceof TranslatableContents text && text.getKey().startsWith("mixedrecipes.recipes_unlocked")) {
-            reportedUnlocks += Integer.parseInt(String.valueOf(text.getArgs()[0]));
-        }
+    public ClientSmokeTest() {
+        UnlockNotifications.setListener(count -> reportedUnlocks += count);
     }
 
     @SubscribeEvent
@@ -137,7 +134,7 @@ public final class ClientSmokeTest {
             server.execute(() -> {
                 var serverPlayer = server.getPlayerList().getPlayer(playerId);
                 if (serverPlayer != null) {
-                    UnlockTracker.INSTANCE.index().enqueue("smoke", List.of(foreignRecipe(FOREIGN)),
+                    UnlockTracker.INSTANCE.index().enqueue("smoke", List.of(foreignRecipe(FOREIGN)), false,
                             () -> serverPlayer.getInventory().add(new ItemStack(Items.OAK_LOG)));
                 }
             });
@@ -177,7 +174,7 @@ public final class ClientSmokeTest {
                     return;
                 }
             }
-            MixedRecipesClient.manifestSync.manifest().ifPresent(manifest -> announceAgain(mc, manifest.hash()));
+            MixedRecipesClient.manifestSync.manifest().ifPresent(manifest -> announceAgain(mc, manifest.hash(), manifest.origin()));
 
             Backends.Backend viewer = Backends.active();
             if (viewer == Backends.Backend.EMI) {
@@ -224,12 +221,12 @@ public final class ClientSmokeTest {
     }
 
     /** Does what joining with a manifest the server already has does, with a recipe added since the last check. */
-    private static void announceAgain(Minecraft mc, long hash) {
+    private static void announceAgain(Minecraft mc, long hash, ManifestOrigin origin) {
         var server = mc.getSingleplayerServer();
         var playerId = mc.player.getUUID();
-        server.execute(() -> UnlockTracker.INSTANCE.index().enqueue("smoke-late", List.of(foreignRecipe(FOREIGN_LATE)), () -> {
+        server.execute(() -> UnlockTracker.INSTANCE.index().enqueue("smoke-late", List.of(foreignRecipe(FOREIGN_LATE)), false, () -> {
             var serverPlayer = server.getPlayerList().getPlayer(playerId);
-            UnlockTracker.INSTANCE.manifests().onHash(serverPlayer, hash);
+            UnlockTracker.INSTANCE.manifests().onHash(serverPlayer, hash, origin);
             serverPlayer.getInventory().add(new ItemStack(Items.NETHER_WART));
             serverPlayer.getInventory().add(PotionContents.createItemStack(Items.POTION, Potions.WATER));
         }));

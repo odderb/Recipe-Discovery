@@ -43,6 +43,7 @@ public final class LockedRecipeCategory<T> implements IRecipeCategory<T> {
 
     private final List<Position> unknownInputs = new ArrayList<>();
     private Component outputs = Component.empty();
+    private Component lockedLabel = LockedRecipeHints.lockedLabel();
     private Component overflow;
     private Position overflowPosition;
     private int textTop;
@@ -66,6 +67,10 @@ public final class LockedRecipeCategory<T> implements IRecipeCategory<T> {
         outputs = LockedRecipeHints.outputsText(slots.outputs().stream().map(slot -> name(ingredients, slot.getFirst())));
 
         List<List<ITypedIngredient<?>>> inputs = distinct(ingredients, slots.inputs());
+        Predicate<ItemStack> isRevealed = LockedRecipeHints.revealPredicate(Minecraft.getInstance().player);
+        int discovered = (int) inputs.stream().filter(slot -> isRevealed(slot, isRevealed)).count();
+        lockedLabel = LockedRecipeHints.lockedLabel(discovered, inputs.size());
+
         int columns = Math.max(1, getWidth() / SLOT_SIZE);
         int maxRows = Math.max(0, (getHeight() - 2 * MIN_LINE_HEIGHT) / SLOT_SIZE);
         int rows = Math.min(Math.ceilDiv(inputs.size(), columns), maxRows);
@@ -77,7 +82,6 @@ public final class LockedRecipeCategory<T> implements IRecipeCategory<T> {
         textTop = (getHeight() - rows * SLOT_SIZE - 2 * lineHeight) / 2;
         int slotsTop = textTop + 2 * lineHeight;
 
-        Predicate<ItemStack> isRevealed = LockedRecipeHints.revealPredicate(Minecraft.getInstance().player);
         for (int i = 0; i < cells; i++) {
             int row = i / columns;
             int inRow = Math.min(columns, cells - row * columns);
@@ -87,7 +91,7 @@ public final class LockedRecipeCategory<T> implements IRecipeCategory<T> {
             if (i >= shown) {
                 overflow = Component.literal("+" + (inputs.size() - shown));
                 overflowPosition = new Position(x, y);
-            } else if (inputs.get(i).stream().flatMap(input -> input.getItemStack().stream()).anyMatch(isRevealed)) {
+            } else if (isRevealed(inputs.get(i), isRevealed)) {
                 builder.addInputSlot(x, y).setStandardSlotBackground().addTypedIngredients(inputs.get(i));
             } else {
                 // Not a real slot, so there is no tooltip or lookup to give the item away.
@@ -99,7 +103,7 @@ public final class LockedRecipeCategory<T> implements IRecipeCategory<T> {
     @Override
     public void draw(T recipe, IRecipeSlotsView recipeSlotsView, GuiGraphics g, double mouseX, double mouseY) {
         drawLine(g, outputs, getWidth() / 2f, textTop, getWidth());
-        drawLine(g, LockedRecipeHints.lockedLabel(), getWidth() / 2f, textTop + lineHeight, getWidth());
+        drawLine(g, lockedLabel, getWidth() / 2f, textTop + lineHeight, getWidth());
 
         JeiIntegration.runtime().ifPresent(runtime -> {
             IDrawable background = runtime.getJeiHelpers().getGuiHelper().getSlotDrawable();
@@ -112,6 +116,10 @@ public final class LockedRecipeCategory<T> implements IRecipeCategory<T> {
         if (overflow != null) {
             drawLine(g, overflow, overflowPosition.x + 8, overflowPosition.y + 4, 16);
         }
+    }
+
+    private static boolean isRevealed(List<ITypedIngredient<?>> slot, Predicate<ItemStack> isRevealed) {
+        return slot.stream().flatMap(input -> input.getItemStack().stream()).anyMatch(isRevealed);
     }
 
     /** Draws centered text, shrunk if it's wider than the given space or taller than a line. */

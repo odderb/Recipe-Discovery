@@ -1,12 +1,13 @@
 package com.odder.mixedrecipes.unlocks;
 
+import com.odder.mixedrecipes.Config;
 import com.odder.mixedrecipes.MixedRecipes;
 import com.odder.mixedrecipes.attachment.Attachments;
 import com.odder.mixedrecipes.packet.NotifyUnlocksPacket;
+import com.odder.mixedrecipes.packet.RecipesUnlockedPacket;
 import com.odder.mixedrecipes.recipe.index.ServerIndex;
 import com.odder.mixedrecipes.recipe.manifest.ManifestLog;
 import net.minecraft.core.Holder;
-import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -43,6 +44,55 @@ public class UnlockTracker {
     public void registerUnlock(ServerPlayer player, Collection<ResourceLocation> recipeIds) {
         owedUnlocks.putIfAbsent(player, new ArrayList<>());
         owedUnlocks.get(player).addAll(recipeIds);
+    }
+
+    /**
+     * Unlock recipes for the player regardless of their requirements. They are granted on the next tick.
+     *
+     * @return how many of {@code recipeIds} weren't already unlocked
+     */
+    public int unlock(ServerPlayer player, Collection<ResourceLocation> recipeIds) {
+        var unlocked = player.getData(Attachments.UNLOCKED_RECIPES);
+        var fresh = recipeIds.stream().filter(id -> !unlocked.contains(id)).distinct().toList();
+        if (!fresh.isEmpty()) {
+            registerUnlock(player, fresh);
+        }
+        return fresh.size();
+    }
+
+    /**
+     * Take recipes away from the player. Default unlocks are skipped, since every player is always given them.
+     * A locked recipe unlocks again the next time the player's requirements are checked against an item involved in it.
+     *
+     * @return how many recipes were locked
+     */
+    public int lock(ServerPlayer player, Collection<ResourceLocation> recipeIds) {
+        var owed = owedUnlocks.get(player);
+        if (owed != null) {
+            owed.removeAll(recipeIds);
+        }
+
+        var unlocked = new HashSet<>(player.getData(Attachments.UNLOCKED_RECIPES));
+        var unviewed = new HashSet<>(player.getData(Attachments.UNVIEWED_RECIPES));
+        var defaults = index.getDefaultUnlocks();
+        var recipeManager = player.server.getRecipeManager();
+        List<RecipeHolder<?>> vanillaLocks = new ArrayList<>();
+
+        int count = 0;
+        for (ResourceLocation id : recipeIds) {
+            if (defaults.contains(id) || !unlocked.remove(id)) continue;
+            count++;
+            unviewed.remove(id);
+            recipeManager.byKey(id).ifPresent(vanillaLocks::add);
+        }
+
+        if (count == 0) return 0;
+
+        player.setData(Attachments.UNLOCKED_RECIPES, unlocked);
+        player.setData(Attachments.UNVIEWED_RECIPES, unviewed);
+        player.resetRecipes(vanillaLocks);
+        PacketDistributor.sendToPlayer(player, new NotifyUnlocksPacket());
+        return count;
     }
 
     public void initializeForPlayer(ServerPlayer player) {
@@ -91,9 +141,12 @@ public class UnlockTracker {
     private void onServerTick(ServerTickEvent.Post ev) {
         index.tick();
 
+        boolean scan = ev.getServer().getTickCount() % Config.scanIntervalTicks() == 0;
         for (ServerPlayer player : ev.getServer().getPlayerList().getPlayers()) {
             handleOwedRecipes(player);
-            checkUnlocksForPlayer(player);
+            if (scan) {
+                checkUnlocksForPlayer(player);
+            }
         }
     }
 
@@ -174,11 +227,15 @@ public class UnlockTracker {
         registerUnlock(player, unlocked);
 
         // Recipes only other players' viewers have are unlocked too, in case this player switches, but aren't news.
-        long visible = unlocked.stream().filter(id -> manifests.isVisibleTo(player, id)).count();
-        if (visible == 0) return;
+        var visible = unlocked.stream().filter(id -> manifests.isVisibleTo(player, id)).toList();
+        if (visible.isEmpty()) return;
 
-        String key = visible == 1 ? "mixedrecipes.recipes_unlocked" : "mixedrecipes.recipes_unlocked_plural";
-        player.sendSystemMessage(Component.translatable(key, visible));
+        List<Item> outputs = visible.stream()
+                .flatMap(id -> index.getOutputs(id).stream())
+                .distinct()
+                .limit(RecipesUnlockedPacket.MAX_OUTPUTS)
+                .toList();
+        PacketDistributor.sendToPlayer(player, new RecipesUnlockedPacket(visible.size(), outputs));
     }
 
     private void handleOwedRecipes(ServerPlayer player) {

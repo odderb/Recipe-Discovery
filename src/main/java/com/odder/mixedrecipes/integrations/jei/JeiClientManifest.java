@@ -4,6 +4,7 @@ import com.odder.mixedrecipes.MixedRecipes;
 import com.odder.mixedrecipes.integrations.IntegrationFlags;
 import com.odder.mixedrecipes.recipe.RecipeUtilities;
 import com.odder.mixedrecipes.recipe.manifest.ClientManifest;
+import com.odder.mixedrecipes.recipe.manifest.ManifestOrigin;
 import mezz.jei.api.constants.VanillaTypes;
 import mezz.jei.api.ingredients.ITypedIngredient;
 import mezz.jei.api.ingredients.subtypes.UidContext;
@@ -41,6 +42,11 @@ public class JeiClientManifest extends ClientManifest {
     private final Set<ResourceLocation> collected = new HashSet<>();
     private Cursor<?> current;
     private int unassignedIdCount;
+
+    @Override
+    protected ManifestOrigin.Viewer viewer() {
+        return ManifestOrigin.Viewer.JEI;
+    }
 
     @Override
     protected boolean isSourceChanged() {
