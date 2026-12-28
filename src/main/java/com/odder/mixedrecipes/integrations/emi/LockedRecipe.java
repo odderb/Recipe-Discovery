@@ -62,7 +62,7 @@ public class LockedRecipe implements EmiRecipe {
 
     @Override
     public int getDisplayWidth() {
-        String str = LockedRecipeHints.lockedLabel().getString();
+        String str = getLockedText().getString();
         String itemText = getItemText().getString();
 
         return Math.max(FONT.width(itemText), Math.max(delegate.getDisplayWidth(), FONT.width(str)));
@@ -97,7 +97,7 @@ public class LockedRecipe implements EmiRecipe {
         heightOffset += itemsTxt.getBounds().height()+2;
 
         var lockedTxt = widgets.addText(
-                LockedRecipeHints.lockedLabel(),
+                getLockedText(),
                 displayWidth / 2, heightOffset,
                 TEXT_COLOR,
                 true
@@ -123,6 +123,15 @@ public class LockedRecipe implements EmiRecipe {
             if (slot != null)
                 slotOffset += slot.getBounds().width();
         }
+    }
+
+    private Component getLockedText() {
+        Predicate<ItemStack> isRevealed = LockedRecipeHints.revealPredicate(Minecraft.getInstance().player);
+        var inputs = getInputs().stream().distinct().toList();
+        long discovered = inputs.stream()
+                .filter(input -> input.getEmiStacks().stream().anyMatch(stack -> isRevealed.test(stack.getItemStack())))
+                .count();
+        return LockedRecipeHints.lockedLabel((int) discovered, inputs.size());
     }
 
     private Component getItemText() {

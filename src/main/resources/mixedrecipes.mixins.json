@@ -5,7 +5,8 @@
   "mixins": [
     "RecipePopupMixin",
     "RecipeButtonHighlightMixin",
-    "RecipeBookComponentClearHighlightMixin"
+    "RecipeBookComponentClearHighlightMixin",
+    "SuppressRecipeToastMixin"
   ],
   "injectors": {
     "defaultRequire": 1

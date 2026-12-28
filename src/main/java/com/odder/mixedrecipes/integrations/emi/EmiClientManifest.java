@@ -4,6 +4,7 @@ import com.odder.mixedrecipes.MixedRecipes;
 import com.odder.mixedrecipes.integrations.IntegrationFlags;
 import com.odder.mixedrecipes.recipe.RecipeUtilities;
 import com.odder.mixedrecipes.recipe.manifest.ClientManifest;
+import com.odder.mixedrecipes.recipe.manifest.ManifestOrigin;
 import dev.emi.emi.api.EmiApi;
 import dev.emi.emi.api.recipe.EmiRecipeManager;
 import dev.emi.emi.api.stack.EmiStack;
@@ -25,6 +26,11 @@ public class EmiClientManifest extends ClientManifest {
 
     // EMI replaces its recipe manager instance on every reload, so identity tells us when there is new data.
     private EmiRecipeManager lastBuiltFrom;
+
+    @Override
+    protected ManifestOrigin.Viewer viewer() {
+        return ManifestOrigin.Viewer.EMI;
+    }
 
     @Override
     protected boolean isSourceChanged() {

@@ -93,9 +93,9 @@ public class ClientManifestSync {
             exchangeComplete = false;
             announcedHash = current.hash();
             announcedAt = System.nanoTime();
-            PacketDistributor.sendToServer(new ManifestHashPacket(current.hash()));
-            MixedRecipes.LOGGER.info(ManifestLog.PREFIX + "Announced manifest {} ({} recipes) to server, {} after joining",
-                    ManifestLog.hash(current.hash()), current.entries().size(), ManifestLog.since(loggedInAt));
+            PacketDistributor.sendToServer(new ManifestHashPacket(current.hash(), current.origin()));
+            MixedRecipes.LOGGER.info(ManifestLog.PREFIX + "Announced manifest {} ({} recipes, {}) to server, {} after joining",
+                    ManifestLog.hash(current.hash()), current.entries().size(), current.origin(), ManifestLog.since(loggedInAt));
 
             // Unviewed items are derived from the manifest's outputs.
             MixedRecipesClient.unlocks.refreshViews();

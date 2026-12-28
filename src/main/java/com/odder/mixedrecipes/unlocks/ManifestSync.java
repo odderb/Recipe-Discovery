@@ -6,6 +6,7 @@ import com.odder.mixedrecipes.packet.RequestManifestPacket;
 import com.odder.mixedrecipes.recipe.index.RecipeEntry;
 import com.odder.mixedrecipes.recipe.index.ServerIndex;
 import com.odder.mixedrecipes.recipe.manifest.ManifestLog;
+import com.odder.mixedrecipes.recipe.manifest.ManifestOrigin;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -25,6 +26,8 @@ public class ManifestSync {
 
     private static final class Transfer {
         final long hash;
+        // Part of the hash, so everyone announcing this hash sent the same origin.
+        final ManifestOrigin origin;
         ServerPlayer uploader;
         long requestedAt;
         long firstChunkAt = -1;
@@ -32,8 +35,9 @@ public class ManifestSync {
         final Map<Integer, List<RecipeEntry>> chunks = new HashMap<>();
         final LinkedHashSet<ServerPlayer> waiting = new LinkedHashSet<>();
 
-        Transfer(long hash) {
+        Transfer(long hash, ManifestOrigin origin) {
             this.hash = hash;
+            this.origin = origin;
         }
     }
 
@@ -84,7 +88,7 @@ public class ManifestSync {
         announced.clear();
     }
 
-    public void onHash(ServerPlayer player, long hash) {
+    public void onHash(ServerPlayer player, long hash, ManifestOrigin origin) {
         String name = name(player);
         announced.put(player, hash);
 
@@ -121,8 +125,8 @@ public class ManifestSync {
             return;
         }
 
-        MixedRecipes.LOGGER.info(ManifestLog.PREFIX + "{} announced new manifest {}: requesting upload", name, ManifestLog.hash(hash));
-        Transfer transfer = new Transfer(hash);
+        MixedRecipes.LOGGER.info(ManifestLog.PREFIX + "{} announced new manifest {} ({}): requesting upload", name, ManifestLog.hash(hash), origin);
+        Transfer transfer = new Transfer(hash, origin);
         transfers.put(hash, transfer);
         request(transfer, player);
     }
@@ -181,7 +185,7 @@ public class ManifestSync {
 
         long hash = transfer.hash;
         recipesByHash.put(hash, entries.stream().map(RecipeEntry::id).collect(Collectors.toSet()));
-        index.enqueue(ManifestLog.hash(hash), entries, () -> {
+        index.enqueue(ManifestLog.hash(hash), entries, transfer.origin.merged(), () -> {
             mergedHashes.add(hash);
             onMerged.accept(hash);
             announced.forEach((player, playerHash) -> {

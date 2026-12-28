@@ -1,6 +1,7 @@
 package com.odder.mixedrecipes.recipe.manifest;
 
 import com.odder.mixedrecipes.MixedRecipes;
+import com.odder.mixedrecipes.integrations.JustEnoughThreads;
 import com.odder.mixedrecipes.recipe.index.RecipeEntry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
@@ -16,7 +17,8 @@ import java.util.*;
 /**
  * Client-side collector for the recipes a recipe viewer knows about. Subclasses read their viewer's data and
  * describe each recipe through {@link #addRecipe}, {@link #addRequirement}, {@link #addOutput} and {@link #addDefaultUnlock}.
- * The finished manifest is identified by a content hash and uploaded to the server on request.
+ * The finished manifest is identified by a hash of its content and {@link ManifestOrigin}, and uploaded to the server
+ * on request.
  */
 public abstract class ClientManifest {
     public enum Status {
@@ -38,8 +40,12 @@ public abstract class ClientManifest {
     private Status status = Status.EMPTY;
     private List<RecipeEntry> entries = List.of();
     private long hash;
+    private ManifestOrigin origin;
     private int version;
     private long buildStartTime;
+
+    /** The recipe viewer this manifest reads. */
+    protected abstract ManifestOrigin.Viewer viewer();
 
     /** Whether the viewer has finished loading data this manifest hasn't been built from yet. */
     protected abstract boolean isSourceChanged();
@@ -58,6 +64,8 @@ public abstract class ClientManifest {
             drafts.clear();
             status = Status.BUILDING;
             buildStartTime = System.nanoTime();
+            // Read now, as other mods' settings decide what the viewer is about to hand over.
+            origin = new ManifestOrigin(viewer(), JustEnoughThreads.mergesRecipes());
             MixedRecipes.LOGGER.info(ManifestLog.PREFIX + "Recipe viewer data changed, building manifest ({})", getClass().getSimpleName());
             onBuildStarted();
         }
@@ -86,6 +94,11 @@ public abstract class ClientManifest {
 
     public long hash() {
         return hash;
+    }
+
+    /** What the last build was made from. Only meaningful while {@link #isReady()}. */
+    public ManifestOrigin origin() {
+        return origin;
     }
 
     /** Increments every time a build finishes, so callers can tell when to announce again. */
@@ -143,23 +156,28 @@ public abstract class ClientManifest {
                 .sorted(Comparator.comparing(RecipeEntry::id))
                 .toList();
         drafts.clear();
-        hash = computeHash(entries);
+        hash = computeHash(origin, entries);
         version++;
 
         long defaults = entries.stream().filter(RecipeEntry::defaultUnlock).count();
-        MixedRecipes.LOGGER.info(ManifestLog.PREFIX + "Built manifest {} in {}: {} recipes ({} default unlocks)", ManifestLog.hash(hash), ManifestLog.since(buildStartTime), entries.size(), defaults);
+        MixedRecipes.LOGGER.info(ManifestLog.PREFIX + "Built manifest {} ({}) in {}: {} recipes ({} default unlocks)", ManifestLog.hash(hash), origin, ManifestLog.since(buildStartTime), entries.size(), defaults);
     }
 
     /**
      * Stable across sessions and registry id assignments: hashes ids and item registry names, with item sets sorted.
+     * The origin is included because the server treats entries differently depending on it, so the same recipes from
+     * a different origin are a different manifest.
      */
-    private static long computeHash(List<RecipeEntry> entries) {
+    private static long computeHash(ManifestOrigin origin, List<RecipeEntry> entries) {
         MessageDigest digest;
         try {
             digest = MessageDigest.getInstance("SHA-256");
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-256 unavailable", e);
         }
+
+        update(digest, origin.viewer().name());
+        update(digest, origin.merged() ? "M" : "-");
 
         for (RecipeEntry entry : entries) {
             update(digest, entry.id().toString());

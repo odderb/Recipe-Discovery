@@ -35,6 +35,7 @@ public class MixedRecipes {
         IntegrationFlags.PATCHOULI = ModList.get().isLoaded("patchouli");
 
         modContainer.registerConfig(ModConfig.Type.COMMON, Config.SPEC);
+        modContainer.registerConfig(ModConfig.Type.SERVER, Config.Server.SPEC);
 
         modEventBus.addListener(Packets::register);
         modEventBus.addListener(this::onConfigReloaded);

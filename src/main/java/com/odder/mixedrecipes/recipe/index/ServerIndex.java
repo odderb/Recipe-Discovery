@@ -16,6 +16,8 @@ import java.util.*;
  * <p>
  * Starts from the server's vanilla recipes, then merges entries uploaded by clients from their recipe viewer.
  * A client entry replaces a vanilla entry with the same id, since the viewer knows the recipe's real inputs.
+ * Entries from a client that merges recipes (see {@link com.odder.mixedrecipes.recipe.manifest.ManifestOrigin#merged()})
+ * are the exception: they only fill in ids nothing else describes, and any unmerged entry replaces them.
  * Client uploads are merged a fixed number of entries per tick. Everything lives in memory and is rebuilt on
  * server start and on datapack reload.
  */
@@ -26,14 +28,17 @@ public class ServerIndex {
         final String label;
         final int size;
         final Iterator<RecipeEntry> entries;
+        final boolean merged;
         final Runnable onDone;
         final long queuedAt = System.nanoTime();
         long startedAt = -1;
+        int skipped;
 
-        Pending(String label, List<RecipeEntry> entries, Runnable onDone) {
+        Pending(String label, List<RecipeEntry> entries, boolean merged, Runnable onDone) {
             this.label = label;
             this.size = entries.size();
             this.entries = entries.iterator();
+            this.merged = merged;
             this.onDone = onDone;
         }
     }
@@ -42,6 +47,8 @@ public class ServerIndex {
 
     private final Map<ResourceLocation, RecipeEntry> baseEntries = new HashMap<>();
     private final Map<ResourceLocation, RecipeEntry> clientEntries = new HashMap<>();
+    /** Ids in {@link #clientEntries} whose entry came from a client that merges recipes. */
+    private final Set<ResourceLocation> mergedEntries = new HashSet<>();
 
     // Derived from whichever entry is effective for each id (client over base).
     private final Map<Item, Set<ResourceLocation>> recipesByItem = new HashMap<>();
@@ -49,6 +56,8 @@ public class ServerIndex {
     private final Set<ResourceLocation> defaultUnlocks = new HashSet<>();
 
     private final Deque<Pending> pending = new ArrayDeque<>();
+
+    private UngatedRecipes ungated = UngatedRecipes.NONE;
 
     public void rebuildBase(MinecraftServer server) {
         long start = System.nanoTime();
@@ -59,10 +68,12 @@ public class ServerIndex {
 
         baseEntries.clear();
         clientEntries.clear();
+        mergedEntries.clear();
         recipesByItem.clear();
         requirements.clear();
         defaultUnlocks.clear();
         pending.clear();
+        ungated = UngatedRecipes.fromConfig(server.getRecipeManager());
 
         for (RecipeEntry entry : vanillaSource.build(server.getRecipeManager(), server.registryAccess())) {
             baseEntries.put(entry.id(), entry);
@@ -77,11 +88,13 @@ public class ServerIndex {
     /**
      * Queue client entries for merging. {@code onDone} runs on the server thread once all of them are merged.
      *
-     * @param label names this batch in logs, e.g. the manifest hash
+     * @param label  names this batch in logs, e.g. the manifest hash
+     * @param merged whether the entries come from a client that merges recipes, so they never replace another entry
      */
-    public void enqueue(String label, Collection<RecipeEntry> entries, Runnable onDone) {
-        pending.add(new Pending(label, List.copyOf(entries), onDone));
-        MixedRecipes.LOGGER.info(ManifestLog.PREFIX + "Queued manifest {} for merging: {} recipes ({} in queue)", label, entries.size(), pending.size());
+    public void enqueue(String label, Collection<RecipeEntry> entries, boolean merged, Runnable onDone) {
+        pending.add(new Pending(label, List.copyOf(entries), merged, onDone));
+        MixedRecipes.LOGGER.info(ManifestLog.PREFIX + "Queued manifest {} for merging: {} recipes{} ({} in queue)",
+                label, entries.size(), merged ? " from merged recipes" : "", pending.size());
     }
 
     public void tick() {
@@ -95,14 +108,14 @@ public class ServerIndex {
             }
 
             while (budget > 0 && current.entries.hasNext()) {
-                merge(current.entries.next());
+                if (!merge(current.entries.next(), current.merged)) current.skipped++;
                 budget--;
             }
 
             if (!current.entries.hasNext()) {
                 pending.poll();
-                MixedRecipes.LOGGER.info(ManifestLog.PREFIX + "Merged manifest {} in {} ({} since queued); index now has {} recipes, {} default unlocks",
-                        current.label, ManifestLog.since(current.startedAt), ManifestLog.since(current.queuedAt), baseEntries.size() + countClientOnly(), defaultUnlocks.size());
+                MixedRecipes.LOGGER.info(ManifestLog.PREFIX + "Merged manifest {} in {} ({} since queued, {} kept existing unmerged entries); index now has {} recipes, {} default unlocks",
+                        current.label, ManifestLog.since(current.startedAt), ManifestLog.since(current.queuedAt), current.skipped, baseEntries.size() + countClientOnly(), defaultUnlocks.size());
                 current.onDone.run();
             }
         }
@@ -125,6 +138,23 @@ public class ServerIndex {
         return Collections.unmodifiableSet(defaultUnlocks);
     }
 
+    /** Every recipe id the index knows, from the server or from a client's recipe viewer. */
+    public Set<ResourceLocation> getRecipeIds() {
+        Set<ResourceLocation> ids = new HashSet<>(baseEntries.keySet());
+        ids.addAll(clientEntries.keySet());
+        return ids;
+    }
+
+    public boolean contains(ResourceLocation recipeId) {
+        return effective(recipeId) != null;
+    }
+
+    /** The recipe's inputs: the player must have seen at least one item of each. Empty if the recipe is unknown. */
+    public List<List<Item>> getInputs(ResourceLocation recipeId) {
+        RecipeEntry entry = effective(recipeId);
+        return entry == null ? List.of() : entry.requirements();
+    }
+
     public List<Item> getOutputs(ResourceLocation recipeId) {
         RecipeEntry entry = effective(recipeId);
         return entry == null ? List.of() : entry.outputs();
@@ -143,20 +173,38 @@ public class ServerIndex {
         return client != null ? client : baseEntries.get(id);
     }
 
-    private void merge(RecipeEntry entry) {
-        RecipeEntry previous = effective(entry.id());
+    /**
+     * Make a client entry the effective one for its id, unless it is merged and the current one isn't: a merged entry
+     * can stand for several recipes and unlock from any of their inputs, so the server's own entry or another
+     * client's unmerged one describes the recipe better.
+     *
+     * @return whether the entry was taken
+     */
+    private boolean merge(RecipeEntry entry, boolean merged) {
+        ResourceLocation id = entry.id();
+        RecipeEntry previous = effective(id);
+        if (merged && previous != null && !mergedEntries.contains(id)) {
+            return false;
+        }
+
         if (previous != null) {
             removeDerived(previous);
         }
 
-        clientEntries.put(entry.id(), entry);
+        clientEntries.put(id, entry);
+        if (merged) {
+            mergedEntries.add(id);
+        } else {
+            mergedEntries.remove(id);
+        }
         addDerived(entry);
+        return true;
     }
 
     private void addDerived(RecipeEntry entry) {
         entry.inputItems().forEach(item -> recipesByItem.computeIfAbsent(item, k -> new HashSet<>()).add(entry.id()));
         requirements.put(entry.id(), entry.toRequirements());
-        if (entry.defaultUnlock()) {
+        if (entry.defaultUnlock() || ungated.test(entry.id())) {
             defaultUnlocks.add(entry.id());
         }
     }
